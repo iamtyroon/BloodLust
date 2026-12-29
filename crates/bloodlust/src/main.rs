@@ -98,6 +98,7 @@ fn app(poll: fn(&mut State, f64, &mut Tx) -> bool) -> App<State> {
             state.knocks.extend(start::purpose().and_then(Purpose::knock));
         }),
         poll: Some(poll),
+        on_key: Some(commands::last),
         fonts: &bloodlust_art::type_::FONTS,
         families: bloodlust_art::type_::FAMILIES,
         #[cfg(feature = "snap")]

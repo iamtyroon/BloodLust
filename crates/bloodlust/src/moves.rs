@@ -45,6 +45,12 @@ impl Sight {
             0.0
         }
     }
+
+    /// What is `long` on the display, as `pour` wants to know it. A level glides only where blood
+    /// flows by itself. Without a graphics card every picture of it costs too much.
+    fn glide(self, long: f32) -> f32 {
+        if self.flows { long } else { 0.0 }
+    }
 }
 
 /// A text that changes without a view.
@@ -109,7 +115,7 @@ impl Move {
         new
     }
 
-    /// `long` is how many pixels a whole blade has.
+    /// `long` is how many pixels a whole blade glides over.
     fn set(&self, download: &Download, beat: Option<&Beat>, units: Units, long: f32) {
         let done = download.done;
         // The core's guess for a stream is only in the beat.
@@ -253,8 +259,13 @@ impl Moves {
     /// The download has changed in another way than by a pulse.
     pub(crate) fn change(&self, download: &Download, units: Units) {
         if let Some(row) = self.rows.borrow().get(&download.id) {
-            let long = self.sight.get().long;
-            row.set(download, self.beat(download.id), units, long);
+            let sight = self.sight.get();
+            row.set(
+                download,
+                self.beat(download.id),
+                units,
+                sight.glide(sight.long),
+            );
         }
     }
 
@@ -277,12 +288,12 @@ impl Moves {
         let rows = self.rows.borrow();
         for id in before.iter().chain(&self.beats).map(|beat| beat.id) {
             if let (Some(row), Some(download)) = (rows.get(&id), downloads.get(&id)) {
-                row.set(download, self.beat(id), units, sight.long);
+                row.set(download, self.beat(id), units, sight.glide(sight.long));
             }
         }
         drop(rows);
         self.tide.pass(sight.beat(pulse.running > 0));
-        self.flow.pulse(pulse, units, sight.high);
+        self.flow.pulse(pulse, units, sight.glide(sight.high));
     }
 
     /// Another one is in the panel. Until the core has sent its parts it is shown as one.
@@ -325,9 +336,10 @@ impl Moves {
         downloads: &HashMap<Id, Arc<Download>>,
         units: Units,
     ) {
+        let sight = self.sight.get();
         for (id, row) in self.rows.borrow().iter() {
             if let Some(download) = downloads.get(id) {
-                row.set(download, self.beat(*id), units, self.sight.get().long);
+                row.set(download, self.beat(*id), units, sight.glide(sight.long));
             }
         }
         self.flow.write(pulse, units);

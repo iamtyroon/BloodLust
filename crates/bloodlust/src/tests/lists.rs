@@ -201,3 +201,79 @@ fn another_order_or_filter_is_another_list_and_a_search_is_not() {
     hands.pass();
     assert_ne!(list(&hands), first);
 }
+
+/// Goes on with Tab until the element with this label has the keys.
+fn tab_to(hands: &mut Hands, label: &str) {
+    for _ in 0..60 {
+        hands.key(Key::Tab, Mods::NONE);
+        let all = hands.0.elements();
+        let there = all.iter().find(|el| el.focused);
+        if there.is_some_and(|el| {
+            el.label
+                .as_deref()
+                .is_some_and(|own| own.starts_with(label))
+        }) {
+            return;
+        }
+    }
+    panic!("no {label}");
+}
+
+/// The keys of the list are for whoever has nothing else under them.
+#[test]
+fn a_button_is_pressed_with_the_keys_that_mean_something_in_the_list() {
+    let space = || Key::Text(" ".to_owned());
+    for key in [Key::Enter, space()] {
+        let mut hands = Hands::on("hunt", LARGE);
+        tab_to(&mut hands, "Pause all");
+        hands.sent();
+        hands.key(key.clone(), Mods::NONE);
+        assert_eq!(hands.sent(), [Msg::PauseAll], "{key:?}");
+        let mut hands = Hands::on("covens", LARGE);
+        tab_to(&mut hands, "Stop");
+        hands.key(key.clone(), Mods::NONE);
+        assert_eq!(hands.sent(), [Msg::StopQueue { id: 1 }], "{key:?}");
+    }
+    // What is not for the button still goes to the list.
+    let mut hands = Hands::on("hunt", LARGE);
+    let before = hands.0.state.chosen();
+    tab_to(&mut hands, "Pause all");
+    hands.key(Key::Down, Mods::NONE);
+    assert_ne!(hands.0.state.chosen(), before);
+    // A row is no button: it means what is chosen.
+    tab_to(&mut hands, "castle");
+    let ids = hands.0.state.chosen();
+    hands.sent();
+    hands.key(space(), Mods::NONE);
+    assert_eq!(hands.sent(), [Msg::Pause { ids }]);
+}
+
+#[test]
+fn the_speed_limit_is_moved_with_the_arrows() {
+    let mut hands = Hands::on("hunt", LARGE);
+    let limit = |hands: &Hands| {
+        let settings = hands.0.state.core.settings.as_ref();
+        settings.unwrap().downloads.limit
+    };
+    let (before, chosen) = (limit(&hands), hands.0.state.chosen());
+    tab_to(&mut hands, "Most bytes a second");
+    hands.key(Key::Up, Mods::NONE);
+    assert!(limit(&hands) > before);
+    assert_eq!(hands.0.state.chosen(), chosen);
+}
+
+/// The details take their room from it, and the buttons at its end lay on the number.
+#[test]
+fn the_speed_is_clear_of_the_buttons_beside_it() {
+    for wide in (480..=1400_u16).step_by(20) {
+        for scene in ["hunt", "hunt-alone", "table"] {
+            let hands = Hands::on(scene, (f32::from(wide), 800.0));
+            let all = hands.0.elements();
+            let ends = all.iter().filter(|el| el.path.contains("hunt%2Fspeed"));
+            let end = ends.map(|el| el.rect[0] + el.rect[2]).fold(0.0, f32::max);
+            assert!(end > 0.0);
+            let [button, ..] = hands.at("hunt/all");
+            assert!(end < button - 17.0, "{scene} {wide}: {end}, {button}");
+        }
+    }
+}

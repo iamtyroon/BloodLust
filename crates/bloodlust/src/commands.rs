@@ -38,9 +38,16 @@ pub(crate) fn first(state: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     command.is_some_and(|command| state.take_key(command, tx))
 }
 
-/// Hears the keys that nothing else wanted.
+/// Hears the keys that nothing else wanted. A field leaves some, but they were not meant for a list.
 pub(crate) fn last(state: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
-    keys::last(event).is_some_and(|command| state.take_key(command, tx))
+    let command = keys::last(event).filter(|_| !tx.text_focused());
+    command.is_some_and(|command| state.take_key(command, tx))
+}
+
+/// Hears the keys of a row before they press it: they mean what is chosen. A button in the row
+/// keeps its own.
+pub(crate) fn of_row(state: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    tx.key_on_focused() && last(state, event, tx)
 }
 
 impl State {

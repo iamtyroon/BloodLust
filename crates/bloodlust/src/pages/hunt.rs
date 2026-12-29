@@ -57,7 +57,8 @@ fn altar(state: &State, look: &Look) -> El {
     let theme = &look.theme;
     let flow = &state.moves.flow;
     let pulse = &state.core.pulse;
-    let narrow = look.breadth() == Breadth::Narrow;
+    // Beside the details there can be as little room as in a narrow window.
+    let narrow = look.breadth() == Breadth::Narrow || state.room.get() < TIGHT;
     // A table is for many rows, so the heart leaves them its room.
     let small = narrow || state.style() == Style::Table;
     let orb = if small {
@@ -146,6 +147,8 @@ fn altar(state: &State, look: &Look) -> El {
         .child(beside(space::SNUG).shrink_by(0.0).child(all).child(add))
 }
 
+/// The large heart, the speed with the words under it and the buttons need this much.
+const TIGHT: f32 = 560.0;
 /// How loud the heartbeat is: engraved, and never in the way of the number.
 const BEAT: f32 = 0.35;
 /// The speed of everything, the largest thing in the window.

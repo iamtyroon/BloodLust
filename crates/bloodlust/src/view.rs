@@ -10,7 +10,7 @@ use crate::dropped::drop_files;
 use crate::pages::{covens, crypt, hunt, sanctum, stopped, welcome};
 use crate::rail::{foot, rail};
 use crate::title::{framed, handle, room};
-use crate::{commands, dialogs, figures, menu, pages, toasts};
+use crate::{dialogs, figures, menu, pages, toasts};
 
 /// Milliseconds after which nobody pulls at the window any more.
 const STILL: i64 = 200;
@@ -70,7 +70,6 @@ pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
         .children((!whole && narrow).then(|| foot(state, look)))
         .child(frame(look, "BloodLust", framed, buttons).key("frame"))
         .children(alive.then(|| over(state, look, cx)).into_iter().flatten())
-        .on_key(commands::last)
         .on_paste(|state: &mut State, text: &str, _: &mut Tx| state.offer(Via::Clipboard, text))
         .on_drop_text(|state: &mut State, text: &str, _: &mut Tx| state.offer(Via::Drop, text))
         .on_drop_files(drop_files)

@@ -338,3 +338,24 @@ test "whoever changes the checksum while it is worked out is not told that the f
         assert !w.window.notices.any({ n => n.message == "The checksum does not match." })
     }
 }
+
+test "a size that is known stays known when the server does not say it again" {
+    let w = World.with(3, Served { size: 40_000_000 })
+    w.gulp = 400_000
+    w.send(.Offer { value: one_link(X) })
+    w.until_here(1, 12_000_000)
+    w.send(.Pause { ids: [1] })
+    w.rest()
+    assert w.shown(1).size == .Some(40_000_000)
+    let had = w.shown(1).done
+    assert had < 40_000_000
+    let _ = w.web.modify(X) { mut s => s.tells_size = false }
+    w.pass(3_600 * SECOND)
+    w.send(.Resume { ids: [1] })
+    w.until_here(1, had + 1)
+    assert w.shown(1).size == .Some(40_000_000)
+    w.rest()
+    assert w.shown(1).status is .Finished && w.shown(1).size == .Some(40_000_000)
+    w.end_well()
+    assert w.wrong == ""
+}

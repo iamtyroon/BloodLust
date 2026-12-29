@@ -50,10 +50,10 @@ impl Hands {
 #[test]
 fn a_queue_is_stopped_and_started() {
     let mut hands = Hands::on("covens", WIDE);
-    hands.press("covens/stop");
+    hands.press("covens/turn");
     assert_eq!(hands.sent(), [Msg::StopQueue { id: 1 }]);
     hands.press("coven/2");
-    hands.press("covens/start");
+    hands.press("covens/turn");
     assert_eq!(hands.sent(), [Msg::StartQueue { id: 2 }]);
 }
 
@@ -246,4 +246,29 @@ fn a_low_window_has_room_for_what_is_in_a_queue() {
             assert!(seen > 30.0, "{scene} {size:?}: {seen}");
         }
     }
+}
+
+/// Else a second press on Return would be for the first download of the queue.
+#[test]
+fn the_keys_stay_on_the_button_that_stops_and_starts() {
+    let mut hands = Hands::on("covens", WIDE);
+    let there = |hands: &Hands| {
+        let all = hands.0.elements();
+        let own = all.iter().find(|el| el.focused);
+        own.and_then(|el| el.label.clone())
+    };
+    while there(&hands).as_deref() != Some("Stop") {
+        hands.key(Key::Tab, Mods::NONE);
+    }
+    hands.enter();
+    assert_eq!(hands.sent(), [Msg::StopQueue { id: 1 }]);
+    hands.0.update(|state, _| {
+        let mut queues = state.core.queues.to_vec();
+        queues[0].running = false;
+        state.apply(Event::Queues(queues));
+    });
+    hands.pass();
+    assert_eq!(there(&hands).as_deref(), Some("Start"));
+    hands.enter();
+    assert_eq!(hands.sent(), [Msg::StartQueue { id: 1 }]);
 }

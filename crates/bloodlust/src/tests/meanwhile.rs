@@ -457,6 +457,27 @@ fn nothing_flows_by_itself_without_a_graphics_card_or_with_nobody_there() {
     }
 }
 
+/// A small file fills in steps that a person sees. Said twice they still glide, as the core tells of
+/// the pulse and of the download.
+#[test]
+fn a_bar_glides_where_a_graphics_card_draws_it_and_else_takes_its_step_at_once() {
+    let glides = |tier| {
+        let mut hands = Hands::on("hunt", LARGE);
+        hands.0.set_render_tier(Some(tier));
+        hands.0.window_focus(true);
+        settle(&mut hands.0);
+        let mut pulse = (*hands.0.state.core.pulse).clone();
+        for beat in &mut pulse.beats {
+            beat.done += beat.size.unwrap_or(1 << 30) / 20;
+        }
+        hear(&hands, Event::Pulse(pulse.clone()));
+        hear(&hands, Event::Pulse(pulse));
+        (0..60).filter(|_| hands.0.frame(SHORT)).count() > 5
+    };
+    assert!(glides(RenderTier::HardwareGpu));
+    assert!(!glides(RenderTier::SoftwareCpu));
+}
+
 /// Numbers come several times a second, and go straight to what shows them.
 #[test]
 fn a_pulse_with_other_counts_draws_no_more_frames_than_one_without() {

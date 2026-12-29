@@ -15,7 +15,7 @@ use crate::keys::Command;
 use crate::list::{Filter, is_measured};
 use crate::moves::Word;
 use crate::rail::sign_named;
-use crate::words;
+use crate::{commands, words};
 
 pub(crate) fn state_of(status: Status) -> BladeState {
     match status {
@@ -149,6 +149,7 @@ pub(super) fn answers(el: El, state: &State, download: &Download, told: &str) ->
         .label(spoken(state, download, told))
         .a11y_selected(state.selection.has(id))
         .focusable(true)
+        .on_key(commands::of_row)
         .on_press(move |state: &mut State, tx: &mut Tx| state.press(id, tx))
         .on_double_press(|state: &mut State, tx: &mut Tx| state.run(Command::Open, tx))
         .on_secondary_press(move |state: &mut State, at: PointerPress, _: &mut Tx| {

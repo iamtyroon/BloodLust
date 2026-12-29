@@ -262,7 +262,8 @@ pub fn Engine.settle(mut e: Engine, id: u64, a: Answer) {
         item.goes_to(folder, name, one_case)
         item.view.category = category
         if stream { item.view.kind = .Stream } else {
-            item.view.size = a.size
+            // Whoever goes on with a part knows it already.
+            if a.size is .Some(_) || item.view.done == 0 { item.view.size = a.size }
             item.view.resumable = .Some(a.ranges && !(item.no_parts && item.view.done == 0))
         }
         item.same_as = validator(a)

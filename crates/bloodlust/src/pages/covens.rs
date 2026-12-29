@@ -356,11 +356,11 @@ fn standing(state: &State, look: &Look, queue: &Queue) -> El {
         .child(line(&*hours, type_::SECOND, theme.ink_soft).help_when_truncated(&*hours));
     let told = menu::bar(state, look).unwrap_or(told);
     let button = if queue.running {
-        Button::second(look, "covens/stop", "Stop")
+        Button::second(look, "covens/turn", "Stop")
             .with(Sign::Pause)
             .on_press(move |state: &mut State| state.send(Msg::StopQueue { id }))
     } else {
-        Button::main(look, "covens/start", "Start")
+        Button::main(look, "covens/turn", "Start")
             .with(Sign::Play)
             .on_press(move |state: &mut State| state.send(Msg::StartQueue { id }))
     };

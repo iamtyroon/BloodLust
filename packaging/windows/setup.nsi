@@ -251,6 +251,20 @@ SectionEnd
   ${EndIf}
 !macroend
 
+; Windows reads a shortcut that is new, and nothing deletes it meanwhile. It gets five seconds.
+!macro DeleteShortcut file
+  StrCpy $R0 0
+  ${Do}
+    Delete "${file}"
+    ${IfNot} ${FileExists} "${file}"
+    ${OrIf} $R0 >= 20
+      ${Break}
+    ${EndIf}
+    IntOp $R0 $R0 + 1
+    Sleep 250
+  ${Loop}
+!macroend
+
 Section Uninstall
   !insertmacro WaitUntilClosed
   Delete "$INSTDIR\bloodlust.exe"
@@ -260,8 +274,8 @@ Section Uninstall
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
-  Delete "$SMPROGRAMS\${NAME}.lnk"
-  Delete "$DESKTOP\${NAME}.lnk"
+  !insertmacro DeleteShortcut "$SMPROGRAMS\${NAME}.lnk"
+  !insertmacro DeleteShortcut "$DESKTOP\${NAME}.lnk"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   DeleteRegKey HKCU "${FOLDER_KEY}"
   DeleteRegKey /ifempty HKCU "Software\bloodlust"

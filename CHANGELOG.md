@@ -31,6 +31,10 @@ The window:
 - The cursor stays in a field after Return, dialogs open in their first field, and keys do nothing in a
   list that nobody sees.
 
+Windows:
+
+- The uninstaller also removes a shortcut that Windows is just reading.
+
 The extension:
 
 - It takes all links of a page also when the site has many cookies, and leaves the downloads of forms
