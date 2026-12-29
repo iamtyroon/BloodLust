@@ -57,7 +57,9 @@ pub fn Engine.digested(mut e: Engine, work: u64, move end: Option<Result<str, Tr
     let check = e.checks.remove(at) catch { NotFound => return }
     e.next_check()
     if check.stopped { return }
-    let found = if end is .Some(.Ok(hex)) { hex.clone() } else { "" }
+    // A person may want another one by now, or none.
+    let fits = e.list.view(check.id) is .Some(item) && item.view.checksum is .Some(sum) && sum.algorithm == check.algorithm
+    let found = if fits && end is .Some(.Ok(hex)) { hex.clone() } else { "" }
     e.list.change(check.id) { mut item => item.view.checksum = with_read(item.view.checksum, .None, found) }
     let expected = if e.list.view(check.id) is .Some(item) && item.view.checksum is .Some(sum) { sum.expected.clone() } else { "" }
     if e.run_with(check.run) is .Some(i) && e.runs[i].work == work {
@@ -65,9 +67,9 @@ pub fn Engine.digested(mut e: Engine, work: u64, move end: Option<Result<str, Tr
             let (fault, _) = judge(trouble, false)
             return e.fail(i, move fault)
         }
-        return e.checked(i, expected, found)
+        return if expected.is_empty() || !fits { e.check(i) } else { e.checked(i, expected, found) }
     }
-    if check.run != 0 { return }
+    if check.run != 0 || !fits { return }
     match move end {
         .Some(.Ok(_)) => if !expected.is_empty() {
             if expected == found {

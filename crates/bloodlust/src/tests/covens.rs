@@ -227,3 +227,23 @@ fn a_hand_that_is_only_touched_stays_where_it_is() {
     );
     assert_eq!(from(&hands) % 5, 0);
 }
+
+/// There the whole page scrolls, and what is below its head has a height of its own.
+#[test]
+fn a_low_window_has_room_for_what_is_in_a_queue() {
+    for (scene, key) in [
+        ("covens", "row/3"),
+        ("covens-rules", "covens/dial"),
+        ("covens-empty", "covens/new"),
+    ] {
+        for size in [(480.0, 420.0), (900.0, 540.0), (1280.0, 540.0)] {
+            let mut hands = Hands::on(scene, size);
+            hands.0.wheel(size.0 * 0.5, 300.0, -2_000.0);
+            hands.pass();
+            let all = hands.0.elements();
+            let own = all.iter().find(|el| el.key.as_deref() == Some(key));
+            let seen = own.map_or(0.0, |el| el.visible[3]);
+            assert!(seen > 30.0, "{scene} {size:?}: {seen}");
+        }
+    }
+}

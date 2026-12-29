@@ -181,8 +181,8 @@ def main():
             "the rest of the file", lambda: [own for own in listed() if own["status"] == "finished"]
         )
         print(f"the second start asked for {sorted(server.asked)}")
-        # A single byte is how it asks whether the file is still the same.
-        rest = [(first, end) for first, end in server.asked if end - first > 1]
+        # The first two bytes are how it asks whether the file is still the same.
+        rest = [part for part in server.asked if part != (0, 2)]
         if any(first < until and start < end for first, end in rest for start, until in parts):
             sys.exit("the second start asked for something that was there")
         if Path(done[0]["folder"], done[0]["name"]).read_bytes() != FILE:

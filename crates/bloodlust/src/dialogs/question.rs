@@ -130,11 +130,18 @@ impl Loss<'_> {
 pub(super) fn quit(state: &State, look: &Look) -> El {
     let theme = &look.theme;
     let running = state.list.total().of(Filter::Running);
-    let what = figures::count(running, "download is running", "downloads are running");
-    let hint = if running == 1 {
-        "It picks up where it left off when you start BloodLust again."
-    } else {
-        "They pick up where they left off when you start BloodLust again."
+    let many = figures::count(running, "download is running", "downloads are running");
+    let (what, hint) = match running {
+        // The last one has ended since the question came.
+        0 => ("Nothing is running any more.".to_owned(), ""),
+        1 => (
+            format!("{many}."),
+            "It picks up where it left off when you start BloodLust again.",
+        ),
+        _ => (
+            format!("{many}."),
+            "They pick up where they left off when you start BloodLust again.",
+        ),
     };
     let quit = Button::main(look, "ask/quit", "Quit").on_press(|state: &mut State, tx: &mut Tx| {
         close(state);
@@ -152,7 +159,7 @@ pub(super) fn quit(state: &State, look: &Look) -> El {
     Dialog::new(look, "ask", "Quit BloodLust?")
         .body(
             below(space::SNUG)
-                .child(words(format!("{what}."), type_::BODY, theme.ink))
+                .child(words(what, type_::BODY, theme.ink))
                 .child(words(hint, type_::SECOND, theme.ink_soft)),
         )
         .foot(answers.chain([quit.autofocus()]))

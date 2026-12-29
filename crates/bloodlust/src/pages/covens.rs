@@ -249,7 +249,7 @@ pub(crate) fn view(state: &State, look: &Look) -> El {
 
 fn with_body(look: &Look, page: El, body: El) -> El {
     if look.height < LOW {
-        let body = body.h(LEAST).grow(0.0).shrink_by(0.0);
+        let body = body.grow(0.0).shrink_by(0.0).flex_basis(LEAST);
         scrolling(page.child(body).key("covens/low"))
     } else {
         page.child(body.grow(1.0).min_h(0.0))

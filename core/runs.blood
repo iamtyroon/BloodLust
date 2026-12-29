@@ -263,7 +263,7 @@ pub fn Engine.settle(mut e: Engine, id: u64, a: Answer) {
         item.view.category = category
         if stream { item.view.kind = .Stream } else {
             item.view.size = a.size
-            item.view.resumable = .Some(a.ranges)
+            item.view.resumable = .Some(a.ranges && !(item.no_parts && item.view.done == 0))
         }
         item.same_as = validator(a)
         item.elsewhere = false

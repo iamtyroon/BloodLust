@@ -379,6 +379,7 @@ pub fn Engine.lead_to(mut e: Engine, id: u64, url: str) -> bool {
     e.put_back(id)
     e.list.change(id) { mut item =>
         item.elsewhere = item.elsewhere || item.view.url != url
+        if item.view.url != url { item.no_parts = false }
         item.looked = 0
         if bared {
             item.view.headers.retain { h => goes_along(h.name, item.view.url, url) }

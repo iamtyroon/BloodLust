@@ -281,7 +281,8 @@ priv fn Engine.lane_failed(mut e: Engine, i: u64, t: Trouble) {
         e.runs[i].plan.set_size(e.runs[i].plan.here())
         return e.go_on(i)
     }
-    let (fault, verdict) = e.judge_lane(i, t)
+    if t.kind is .Changed && t.answer is .Some(a) && e.sent_all_of_it(i, a) { return e.no_part(i) }
+    let (fault, verdict) = judge(t, e.runs[i].plan.here() > 0)
     match verdict {
         .Final => {
             if !(t.kind is .Status) { return e.fail(i, move fault) }
@@ -303,12 +304,26 @@ priv fn Engine.lane_failed(mut e: Engine, i: u64, t: Trouble) {
     }
 }
 
-priv fn Engine.judge_lane(mut e: Engine, i: u64, t: Trouble) -> (Fault, Verdict) {
-    // It is the same file, but the server does not want to give a part of it just now.
-    if t.answer is .Some(a) && t.kind is .Changed && e.sent_all_of_it(i, a) {
-        return (judge(Trouble { kind: .Status, detail: "", answer: .None }, true).0, .Slower { wait: 0 })
+/// So much is fetched once more without a question.
+priv const LITTLE: u64 = 8_388_608
+
+/// It is the same file, but the server does not want to give a part of it just now. When that does not
+/// pass, only a start from the first byte helps, and a person decides on it when much would be lost.
+priv fn Engine.no_part(mut e: Engine, i: u64) {
+    let id = e.runs[i].id
+    let tries: u32 = if e.list.view(id) is .Some(item) { item.tries + 1 } else { 1 }
+    if e.runs[i].plan.lanes() == 0 && tries >= e.settings.downloads.retries {
+        e.list.change(id) { mut item => item.no_parts = true }
+        if e.runs[i].plan.here() > LITTLE { return e.fail(i, no_part_fault()) }
+        e.note(id, "The server only sends the file from the beginning. It starts over.")
+        e.list.change(id) { mut item =>
+            item.view.resumable = .Some(false)
+            item.tries = 0
+        }
     }
-    judge(t, e.runs[i].plan.here() > 0)
+    e.slow_down(i)
+    let (fault, _) = judge(Trouble { kind: .Status, detail: "", answer: .None }, true)
+    e.plan_later(i, move fault, 0)
 }
 
 /// Whether the server answered with the same file as ever, and with all of it instead of a part.

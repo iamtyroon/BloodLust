@@ -111,3 +111,18 @@ fn what_is_written_is_kept_when_the_program_ends() {
         }
     }
 }
+
+#[test]
+fn from_one_field_to_the_next_with_the_keyboard() {
+    let mut hands = Hands::on("sanctum-network", HIGH);
+    hands.press("sanctum/ProxyAddress");
+    hands.key(Key::Tab, Mods::NONE);
+    hands.key(Key::Text("x".to_owned()), Mods::NONE);
+    hands.key(Key::Tab, Mods::NONE);
+    let user = hands.set().map(|set| set.network.proxy.user);
+    assert!(user.is_some_and(|user| user.ends_with('x')));
+    let all = hands.0.elements();
+    let there = all.iter().find(|el| el.focused);
+    let there = there.and_then(|el| el.key.as_deref());
+    assert_eq!(there, Some("sanctum/ProxyPassword"));
+}

@@ -6,7 +6,9 @@ priv fn fill_web(mut w: World) {
     let sizes: [u64; 7] = [0, 1, 300_000, 1_000_000, 2_500_000, 6_000_000, 9_999_999]
     for i in 0..9u64 {
         let ranges = w.pick(4) != 0
-        w.web.insert(file_url(i), Served { size: sizes[w.pick(7)], ranges, tells_size: w.pick(4) != 0 })
+        w.web.insert(file_url(i), Served {
+            size: sizes[w.pick(7)], ranges, tells_size: w.pick(4) != 0, only_start: w.pick(5) == 0, parts_at_once: if w.pick(5) == 0 { 1 + w.pick(3) } else { std.u64.MAX }
+        })
     }
     // The same file at another address.
     w.web.insert("https://a.org/6.bin", Served { size: 6_000_000, what: "twin" })

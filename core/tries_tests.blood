@@ -264,3 +264,77 @@ test "a file that is always said to be new comes all the same" {
         }
     }
 }
+
+test "a little of a file from a server that never goes on is fetched anew, in one go" {
+    for seed in 0..40u64 {
+        // One of them is split, the other one is cut.
+        let size: u64 = if seed % 2 == 0 { 4_000_000 } else { 400_000 }
+        let w = World.with(seed, Served { size, only_start: true })
+        w.gulp = 100_000
+        w.send(.Offer { value: one_link(X) })
+        w.until_here(1, 100_000)
+        w.send(.Pause { ids: [1] })
+        w.rest()
+        w.send(.Resume { ids: [1] })
+        w.rest()
+        assert w.wrong == ""
+        assert w.shown(1).status is .Finished && w.shown(1).fault is .None
+        w.end_well()
+        assert w.wrong == ""
+    }
+}
+
+test "much of a file from a server that never goes on is kept, and starting over helps" {
+    for seed in 0..20u64 {
+        let w = World.with(seed, Served { size: 40_000_000 })
+        w.gulp = 400_000
+        w.send(.Offer { value: one_link(X) })
+        w.until_here(1, 12_000_000)
+        w.send(.Pause { ids: [1] })
+        w.rest()
+        let had = w.shown(1).done
+        if had == 40_000_000 { continue }
+        let _ = w.web.modify(X) { mut s => s.only_start = true }
+        for closes in [false, true] {
+            w.send(.Resume { ids: [1] })
+            w.rest()
+            assert w.shown(1).status is .Failed && w.shown(1).fault is .Some(f) && f.kind is .Changed && f.hint.contains("Start over")
+            if closes {
+                w.quit()
+                w.open()
+            }
+            assert w.shown(1).done >= had
+        }
+        // The server may have got over it, or not.
+        if seed % 2 == 0 {
+            let _ = w.web.modify(X) { mut s => s.only_start = false }
+            w.send(.Resume { ids: [1] })
+        } else { w.send(.Restart { ids: [1] }) }
+        w.rest()
+        assert w.shown(1).status is .Finished && w.shown(1).size == .Some(40_000_000)
+        w.end_well()
+        assert w.wrong == ""
+    }
+}
+
+test "whoever changes the checksum while it is worked out is not told that the file is damaged" {
+    let (sha, md5) = ("da39a3ee5e6b4b0d3255bfef95601890afd80709", "d41d8cd98f00b204e9800998ecf8427e")
+    for (finished, text) in [(false, ""), (false, md5.clone()), (true, ""), (true, md5.clone())] {
+        let w = World.with(2, Served { size: 900_000 })
+        w.sums.insert(w.path(if finished { "/dl/x.bin" } else { "/dl/x.bin.part" }), sha.clone())
+        w.send(.Offer { value: Offer { start: .Later, ..one_link(X) } })
+        if !finished { w.send(.EditDownload { id: 1, change: .Checksum(sha.clone()) }) }
+        w.send(.Resume { ids: [1] })
+        if finished {
+            w.rest()
+            w.send(.Verify { id: 1, algorithm: .Sha1, expected: sha.clone() })
+        }
+        w.until("the result") { w => w.done[3].len() > 0 }
+        w.send(.EditDownload { id: 1, change: .Checksum(text.clone()) })
+        for part in ["", ".part"] { w.sums.insert(w.path("/dl/x.bin$part"), md5.clone()) }
+        w.rest()
+        assert w.shown(1).status is .Finished && w.wrong == ""
+        assert if w.shown(1).checksum is .Some(sum) { sum.expected == text && sum.read is .None && (finished || sum.found == text) } else { text.is_empty() }
+        assert !w.window.notices.any({ n => n.message == "The checksum does not match." })
+    }
+}

@@ -34,7 +34,7 @@ priv fn any_item(id: u64, mut t: std.Tape) -> Item {
     let item = Item {
         view: v, same_as: t.utf8(5), elsewhere: t.bool(), part: t.utf8(3), placed: t.bool(), modified: t.pick(3).to_i64(), spans: if t.bool() { [Span { from: 0, until: 5 }, Span { from: 9, until: 12 }] } else { [] },
         stream: if t.bool() { .Some(Joined { list: "l", label: "720p", pieces: 1, length: 2, whole: 3 }) } else { .None },
-        named: t.bool(), given: t.bool(), over: if t.bool() { .Some(Sight { length: t.pick(9), modified: t.pick(9).to_i64(), number: 5 }) } else { .None }, part_number: t.pick(3), page_ok: t.bool(), has_password: t.bool(),
+        named: t.bool(), given: t.bool(), over: if t.bool() { .Some(Sight { length: t.pick(9), modified: t.pick(9).to_i64(), number: 5 }) } else { .None }, part_number: t.pick(3), page_ok: t.bool(), no_parts: t.bool(), has_password: t.bool(),
     }
     item.view.done = if item.view.status is .Finished { item.view.size ?? 0 } else { there_of(item.spans, item.stream) }
     item

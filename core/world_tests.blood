@@ -34,6 +34,8 @@ pub struct Served {
     too_many: u16 = 503
     /// It counts a connection for a moment longer than it sends.
     lingers: bool = false
+    /// It gives a part from the first byte on, and all of the file to whoever wants a later one.
+    only_start: bool = false
 }
 
 @derive(std.Show, Copy)
@@ -489,7 +491,7 @@ pub fn World.do_order(mut w: World, move order: VeinOrder) {
             let s = w.web.get_view(request.url)
             let end = if s is .Some(x) { x.size } else { 0 }
             if whole && from != 0 { w.blame("all of the file is written behind byte $from") }
-            if s is .Some(x) && w.lanes.count({ l => l.tag == tag_of(request.url, x) }) >= x.parts_at_once { a.ranges = false }
+            if s is .Some(x) && (whole || (x.only_start && from > 0) || w.lanes.count({ l => l.tag == tag_of(request.url, x) }) >= x.parts_at_once) { a.ranges = false }
             let bad: Option<Trouble> = if w.is_unlucky() {
                 .Some(trouble_with(if w.pick(2) == 0 { .Cut } else { .Silence }, .None))
             } else if a.status >= 400 {

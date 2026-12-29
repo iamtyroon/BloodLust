@@ -197,7 +197,7 @@ priv fn read_pieces(lines: Vec<str>, base: str) -> Pieces fails { NoPlaylist } {
             let url = resolve(base, l)?
             if out.all.is_empty() && is_sound_piece(url) { out.ending = ending_of_url(url) }
             out.add(url, p)?
-            p.number += 1
+            p.number = p.number.wrapping_add(1)
             p.seconds = 0.0
             p.range = .None
             continue

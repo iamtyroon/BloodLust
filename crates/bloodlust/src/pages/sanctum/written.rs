@@ -157,8 +157,10 @@ pub(super) fn field(state: &State, look: &Look, what: What) -> El {
         input
             .on_edit_opt(move |state: &mut State| state.write_in(what))
             .on_submit(|state: &mut State, _: &mut Tx| state.entered())
-            .on_focus_change(|state: &mut State, on, _: &mut Tx| {
-                if !on {
+            .on_focus_change(move |state: &mut State, on, _: &mut Tx| {
+                // Whoever goes on to another field is in that one already.
+                let own = state.sanctum.written.as_ref();
+                if !on && own.is_some_and(|(own, _)| *own == what) {
                     let _ = state.written();
                 }
             })

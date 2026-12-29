@@ -520,3 +520,22 @@ fn a_change_that_the_core_never_saw_is_not_shown_after_a_restart() {
     });
     assert_eq!(at_once(&hands.0.state), 4);
 }
+
+#[test]
+fn the_question_before_the_end_knows_that_the_last_one_has_ended() {
+    let mut hands = Hands::on("quit", LARGE);
+    let says = |hands: &Hands, words: &str| {
+        let all = hands.0.elements();
+        all.iter()
+            .any(|el| el.text.as_deref().is_some_and(|own| own.contains(words)))
+    };
+    assert!(says(&hands, "3 downloads are running."));
+    hands.0.update(|state, _| {
+        let gone = state.core.downloads.keys().copied().collect();
+        let changed = Vec::new();
+        state.apply(Event::Downloads { changed, gone });
+    });
+    hands.pass();
+    assert!(!says(&hands, "0 downloads"));
+    assert!(says(&hands, "Nothing is running any more."));
+}

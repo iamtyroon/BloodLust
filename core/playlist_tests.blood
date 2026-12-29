@@ -97,3 +97,8 @@ test "the file of a stream" {
     for (from, to) in [("list.m3u8", "list.ts"), ("a", "a.ts"), ("a.mp4", "a.mp4"), ("My talk.v2", "My talk.v2.ts")] { assert stream_name(from) == to }
     assert is_playlist("Application/X-mpegURL; charset=utf-8", "https://a.org/x") && is_playlist("", BASE) && !is_playlist("video/mp4", "https://a.org/m3u8")
 }
+
+test "a list may count from the highest number there is" {
+    let text = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:18446744073709551615\n#EXTINF:4,\na.ts\n#EXTINF:4,\nb.ts\n#EXT-X-ENDLIST\n"
+    assert read_playlist(text, "https://a.org/s.m3u8")? is .Pieces(p) && p.all.len() == 2
+}

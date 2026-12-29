@@ -34,6 +34,13 @@ pub fn changed_fault() -> Fault {
     fault(.Changed, "The file on the server has changed", "What you have belongs to an older version. Start over to get the new one.")
 }
 
+/// Much of it is there, and the server gives no part of the rest.
+pub fn no_part_fault() -> Fault {
+    let f = fault(.Changed, "The server does not go on from where it was", "It only sends the file from the beginning. Start over to get it in one go. What you have is kept until then.")
+    f.detail = "HTTP 200 instead of a part"
+    f
+}
+
 priv fn judge_kind(kind: TroubleKind) -> (Fault, Verdict) {
     match kind {
         .Address => (fault(.Link, "This address cannot be used", "It has to start with http:// or https:// and name a server. Check the link."), .Final)

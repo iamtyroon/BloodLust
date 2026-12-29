@@ -99,6 +99,9 @@ pub struct Item {
     pub over: Option<Sight> = .None
     /// The person knows that it is a web page.
     pub page_ok: bool = false
+    /// Its server says that it has parts, and gives none but the first. So the next start from the first
+    /// byte is one without parts.
+    pub no_parts: bool = false
     /// There is a password for it in the keyring.
     pub has_password: bool = false
     /// A person has started it, so it does not wait for its queue. Not saved.
@@ -154,6 +157,7 @@ priv struct Saved {
     @std.Json(omit_empty: true) placed: Option<bool>
     @std.Json(omit_empty: true) over: Option<Sight>
     @std.Json(omit_empty: true) page_ok: Option<bool>
+    @std.Json(omit_empty: true) no_parts: Option<bool>
     @std.Json(omit_empty: true) has_password: Option<bool>
 }
 
@@ -181,7 +185,7 @@ priv fn to_saved(item: Item) -> Saved {
         spans: item.spans.clone(), stream: item.stream.clone(), part: item.part.clone(), part_number: unless(item.part_number, 0), modified: unless(item.modified, 0),
         named: unless(item.named, false), given: unless(item.given, false), placed: unless(item.placed, false),
         over: item.over, page_ok: unless(item.page_ok, false),
-        has_password: unless(item.has_password, false),
+        no_parts: unless(item.no_parts, false), has_password: unless(item.has_password, false),
     }
 }
 
@@ -216,6 +220,7 @@ priv fn from_saved(move s: Saved) -> Item {
         placed: s.placed ?? false
         over: s.over
         page_ok: s.page_ok ?? false
+        no_parts: s.no_parts ?? false
         has_password: s.has_password ?? false
     }
 }
