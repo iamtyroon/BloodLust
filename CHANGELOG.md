@@ -22,7 +22,7 @@ Downloads:
 
 The window:
 
-- The blood in the bars glides again. It moved in small jumps.
+- The blood in the bars glides again where a graphics card draws it. It moved in small jumps.
 - The fields for a proxy can be written in, and Tab goes from one to the next.
 - What is written in a field of the settings is kept when the window is closed or the app quits.
 - A queue keeps its hour when a hand of the dial is only touched, and queues can be seen in a low window.
@@ -30,6 +30,8 @@ The window:
 - A name in the dialog for new links is left alone while it is being written.
 - The cursor stays in a field after Return, dialogs open in their first field, and keys do nothing in a
   list that nobody sees.
+- The space bar and Return press the button that has the focus, and not the list beside it.
+- With the details open in a window of middle width, the buttons do not cover the speed any more.
 
 Windows:
 
