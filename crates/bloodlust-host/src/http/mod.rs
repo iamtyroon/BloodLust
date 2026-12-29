@@ -115,7 +115,12 @@ impl Http {
         let mut to = first.clone();
         for _ in 0..=MAX_REDIRECTS {
             let question = question(&net.network, request, part, &first, &to);
-            let (head, body) = net.exchange(&to, &question).await?;
+            let (mut head, body) = net.exchange(&to, &question).await?;
+            if part == Part::All && head.is_all_of_it() {
+                // Some servers call it a part all the same, and that says nothing about real ones.
+                head.answer.status = 200;
+                head.answer.ranges = false;
+            }
             let moved = matches!(head.answer.status, 301 | 302 | 303 | 307 | 308);
             if !moved || head.location.is_empty() {
                 return Ok(Reply {
@@ -189,8 +194,8 @@ impl Net {
         let patience = self.patience();
         let line = match wire.proxy() {
             Some(login) => {
-                // The fragment is ours alone.
-                let whole = to.as_str().split('#').next().unwrap_or_default();
+                // Without a login that stands in it, and the fragment is ours alone.
+                let whole = format!("http://{}{}", to.authority(), to.target());
                 let login = if login.is_empty() {
                     String::new()
                 } else {
@@ -300,14 +305,15 @@ fn question(
         let path = if same { page.target() } else { "/".into() };
         add("Referer", &format!("{scheme}://{}{path}", page.authority()));
     }
-    let login = if request.user.is_empty() {
+    let given = if request.user.is_empty() {
         first.login()
     } else {
         Some((request.user.clone(), request.password.clone()))
     };
-    if let Some(login) = &login
-        && home
-    {
+    // A redirect may bring a login of its own, for the place that it leads to.
+    let brought = to.login().filter(|_| to.login() != first.login());
+    let login = brought.or(given.filter(|_| home));
+    if let Some(login) = &login {
         add("Authorization", &dial::basic(login));
     }
     let has = |name: &str| {

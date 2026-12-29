@@ -212,8 +212,8 @@ fn as_many_connections_as_wanted_work_at_the_same_time() {
     let there = (Mutex::new(0), Condvar::new());
     let server = Server::start(move |asked, out| {
         let range = out.file_head(asked, LARGE, "ETag: \"one\"")?;
-        // The first question is for one byte.
-        if range.end - range.start > 1 {
+        // The first question is for two bytes.
+        if range.end - range.start > 2 {
             let (count, changed) = &there;
             let mut count = count.lock().unwrap();
             *count += 1;

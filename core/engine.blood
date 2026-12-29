@@ -151,6 +151,8 @@ pub fn Engine.start(mut e: Engine, move s: Loaded, now: Now) -> Vec<Effect> {
     e.flush_sections()
     for i in move s.items { e.list.add_quietly(move i) }
     e.drop_shared_parts()
+    // The realm is in a file of its own, which may be older or damaged.
+    e.leave_what_is_gone()
     e.say_all()
     e.say(.Draft(.None))
     for n in move s.notices { e.say(.Notice(move n)) }

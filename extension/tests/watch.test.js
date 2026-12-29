@@ -89,6 +89,17 @@ test("a click with the key keeps one download with the browser, and an answer to
 	assert.equal(heard.length, 1);
 });
 
+test("two forms that are sent at the same time are both known", async () => {
+	const api = browser();
+	const { heard, fetch } = door(204);
+	start(api, fetch);
+	const urls = ["https://a.org/one.iso", "https://a.org/two.iso"];
+	await Promise.all(urls.map((url) => api.webRequest.onBeforeRequest.fire({ method: "POST", url })));
+	await new Promise((next) => setTimeout(next, 20));
+	for (const finalUrl of urls) await begins(api, { ...FILE, finalUrl });
+	assert.equal(heard.length, 0);
+});
+
 test("a browser that cannot wait goes on until BloodLust has the download", async () => {
 	const early = { ...FILE, finalUrl: undefined, filename: "/downloads/castle.iso", totalBytes: -1, bytesReceived: 0, state: "in_progress" };
 	const begins = { ...early, bytesReceived: 1000 };

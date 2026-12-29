@@ -57,6 +57,28 @@ test "without room it fails before a byte is written, and goes on when there is 
     assert w.wrong == ""
 }
 
+test "room that a file has taken at once is not asked for again" {
+    let w = World.with(2, Served { size: 9_000_000 })
+    let s = w.window.settings[0].clone()
+    s.downloads.allocate = .Full
+    w.send(.SetSettings { value: s })
+    w.web.insert("https://a.org/y.bin", Served { size: 9_000_000 })
+    w.gulp = 400_000
+    w.send(.Offer { value: one_link(X) })
+    w.until_here(1, 2_000_000)
+    // What is free now is free for the next one.
+    w.free = 10_000_000
+    w.send(.Offer { value: one_link("https://a.org/y.bin") })
+    w.until_here(2, 1)
+    assert w.wrong == ""
+    w.send(.PauseAll)
+    w.rest()
+    for name in ["x", "y"] { w.on_file(w.path("/dl/$name.bin.part")) { mut f => f.length = 9_000_000 } }
+    w.free = 1_000_000
+    w.end_well()
+    assert w.wrong == ""
+}
+
 test "a file with another checksum than it should have does not get its name" {
     let good = "d41d8cd98f00b204e9800998ecf8427e"
     let w = with_tries(Served { size: 900_000 }, 4)
@@ -154,5 +176,91 @@ test "a server that allows one connection only gives the whole file, and is not 
         w.rest()
         assert w.shown(1).status is .Finished && w.length_at("/dl/x.bin") == .Some(40_000_000) && w.wrong == ""
         assert most > 2 && w.knocks < most
+    }
+}
+
+test "a server that gives parts to some connections and all of the file to others does not spoil the file" {
+    for seed in 0..40u64 {
+        let w = World.with(seed, Served { size: 40_000_000, parts_at_once: 1 })
+        w.gulp = 400_000
+        w.send(.Offer { value: one_link(X) })
+        // The others are answered before the first one has told of a byte.
+        w.until("the first answer") { w => w.shown(1).status is .Running }
+        w.frozen = true
+        w.rest()
+        w.frozen = false
+        w.rest()
+        assert w.wrong == ""
+        assert w.shown(1).status is .Finished && w.shown(1).resumable == .Some(true)
+        w.end_well()
+        assert w.wrong == ""
+    }
+}
+
+test "one that tries again later is left to rest when its queue stands still and is removed" {
+    let w = World.with(2, Served { size: 900_000, refuses: 503 })
+    w.send(.StartQueue { id: 100 })
+    w.send(.Offer { value: Offer { queue: .Some(100), ..one_link(X) } })
+    w.until("another try") { w => w.shown(1).status is .Retrying && w.e.runs.is_empty() }
+    w.send(.StopQueue { id: 100 })
+    let _ = w.web.modify(X) { mut s => s.refuses = 0 }
+    w.send(.RemoveQueue { id: 100 })
+    w.rest()
+    let d = w.shown(1)
+    assert d.status is .Resting && d.fault is .None && d.retry_at == 0 && w.wrong == ""
+}
+
+test "a size that no file has is taken for none, and the list can still be counted" {
+    let line = "{\"host\":{\"id\":1,\"reply\":{\"answer\":{\"status\":200,\"url\":\"$X\",\"size\":18446744073709551610,\"ranges\":false,\"etag\":\"\",\"modified\":\"\",\"media\":\"\",\"disposition\":\"\",\"retryAfter\":0}}}}"
+    assert read_msg(line) is .Some(.Host { reply: .Answer(a), .. }) && a.size is .None
+    let w = World.new(2)
+    w.open()
+    for name in ["x", "y"] { w.web.insert("https://a.org/$name.bin", Served { size: 9_000 }) }
+    w.send(.Offer { value: Offer { queue: .Some(100), ..one_link("$X https://a.org/y.bin") } })
+    w.rest()
+    // An older version has believed it, and the list is read at every start.
+    for id in [1u64, 2] { w.e.list.edit(id, Dirt { save: true }) { mut item => item.view.size = .Some(9_000) } }
+    w.pass(SECOND)
+    w.rest()
+    w.quit()
+    let old = (w.ledger.view_of().to_str() ?? "").replace("\"size\":9000", "\"size\":18446744073709551610")
+    w.ledger = std.bytes.Bytes.new()
+    w.ledger.push_str(old)
+    w.open()
+    assert w.shown(1).size is .None && w.shown(2).size is .None
+    w.send(.StartQueue { id: 100 })
+    w.end_well()
+    assert w.wrong == ""
+}
+
+test "a server that forbids a second connection gives the whole file as well" {
+    for seed in 0..200u64 {
+        let w = World.with(seed, Served { size: 3_000_000, at_once: 1, too_many: 403, lingers: true })
+        w.send(.Offer { value: one_link(X) })
+        w.rest()
+        assert w.shown(1).fault is .None && w.shown(1).status is .Finished && w.length_at("/dl/x.bin") == .Some(3_000_000) && w.wrong == ""
+    }
+}
+
+test "a link that ends in the middle is not asked for again and again" {
+    for seed in 0..40u64 {
+        let w = World.with(seed, Served { size: 40_000_000, at_once: 2, too_many: 403 })
+        w.gulp = 400_000
+        w.send(.Offer { value: one_link(X) })
+        w.until("it is refused") { w => w.knocks > 0 }
+        let _ = w.web.modify(X) { mut s => s.refuses = 403 }
+        w.rest()
+        assert w.shown(1).status is .Failed && w.shown(1).fault is .Some(f) && f.title == "The link no longer works" && w.wrong == ""
+    }
+}
+
+test "a file that is always said to be new comes all the same" {
+    for seed in 0..60u64 {
+        for ranges in [true, false] {
+            let w = World.with(seed, Served { size: 9_000_000, ranges, tells_tag: false, always_new: true })
+            w.send(.Offer { value: one_link(X) })
+            w.rest()
+            assert w.shown(1).status is .Finished && w.length_at("/dl/x.bin") == .Some(9_000_000) && w.wrong == ""
+        }
     }
 }

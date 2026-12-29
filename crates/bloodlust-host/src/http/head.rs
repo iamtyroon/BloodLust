@@ -9,6 +9,19 @@ use super::address::Address;
 use super::body::{Chunk, Framing};
 use crate::trouble::{Result, trouble};
 
+/// Every word that means that the bytes are not those of the file.
+const PACKINGS: [&str; 9] = [
+    "gzip",
+    "x-gzip",
+    "deflate",
+    "compress",
+    "x-compress",
+    "br",
+    "zstd",
+    "dcb",
+    "dcz",
+];
+
 /// How the bytes of the body differ from those of the file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Packing {
@@ -51,13 +64,14 @@ impl Head {
         let httparse::Status::Complete(length) = status else {
             return Ok(None);
         };
-        let find = |name: &str| {
+        let bytes = |name: &str| {
             let mut found = read
                 .headers
                 .iter()
                 .filter(|field| field.name.eq_ignore_ascii_case(name));
-            found.next().map_or_default(|field| text(field.value))
+            found.next().map_or_default(|field| field.value)
         };
+        let find = |name: &str| text(bytes(name));
         let status = read.code.unwrap_or_default();
         let media = find("content-type");
         let packing = packing(&find("content-encoding"), &media, from);
@@ -108,9 +122,15 @@ impl Head {
             } else {
                 !connection.contains("close")
             },
-            location: find("location"),
+            location: location(bytes("location")),
         };
         Ok(Some((head, length)))
+    }
+
+    /// A part from the first byte to the last.
+    pub(crate) fn is_all_of_it(&self) -> bool {
+        self.span
+            .is_some_and(|span| span.from == 0 && Some(span.until) == self.answer.size)
     }
 }
 
@@ -123,6 +143,18 @@ fn text(bytes: &[u8]) -> String {
         )
         .trim()
         .to_owned()
+}
+
+/// Bytes that are no UTF-8 go back as they came, because the server knows its file by them.
+fn location(bytes: &[u8]) -> String {
+    if str::from_utf8(bytes).is_ok() {
+        return text(bytes);
+    }
+    let spelled = bytes.iter().map(|byte| match byte {
+        0x80.. => format!("%{byte:02X}"),
+        _ => char::from(*byte).to_string(),
+    });
+    spelled.collect::<String>().trim().to_owned()
 }
 
 /// `bytes 0-499/1234`, where either half may be a star.
@@ -144,12 +176,16 @@ fn range(field: &str) -> (Option<Span>, Option<u64>) {
 /// Some servers say that an archive is packed, and mean that it is an archive. Unpacking that one
 /// would give another file than the one that was wanted.
 fn packing(field: &str, media: &str, from: &Address) -> Packing {
-    let field = field.trim().to_ascii_lowercase();
-    let format = match field.as_str() {
-        "" | "identity" | "none" | "utf-8" | "binary" => return Packing::None,
-        "gzip" | "x-gzip" => Format::Gzip,
-        "deflate" => Format::Zlib,
-        _ => return Packing::Other(field),
+    let field = field.to_ascii_lowercase();
+    // Servers write other things there as well, such as `iso-8859-1` or how a file was sent to
+    // them. As in a browser that changes nothing.
+    let ways = field.split(',').map(str::trim);
+    let ways: Vec<_> = ways.filter(|way| PACKINGS.contains(way)).collect();
+    let format = match ways.as_slice() {
+        [] => return Packing::None,
+        ["gzip" | "x-gzip"] => Format::Gzip,
+        ["deflate"] => Format::Zlib,
+        _ => return Packing::Other(ways.join(", ")),
     };
     let media = media.to_ascii_lowercase();
     let path = from.target();
@@ -231,6 +267,15 @@ mod tests {
         assert_eq!((head.answer.size, head.packing), (Some(5), Packing::None));
         let head = read("http://a.org/b", &packed.replace("gzip", "br"));
         assert_eq!(head.packing, Packing::Other("br".into()));
+        for odd in ["aws-chunked", "ISO-8859-1", "identity, 8bit"] {
+            let head = read("http://a.org/b", &packed.replace("gzip", odd));
+            assert_eq!((head.answer.size, head.packing), (Some(5), Packing::None));
+        }
+        let twice = read(
+            "http://a.org/b",
+            &packed.replace("gzip", "aws-chunked, gzip"),
+        );
+        assert_eq!(twice.packing, Packing::Known(Format::Gzip));
         let part = "HTTP/1.1 206 P\nContent-Encoding: gzip\nContent-Range: bytes 0-4/9";
         let head = read("http://a.org/b", part);
         assert_eq!((head.span, head.answer.ranges), (None, false));
@@ -253,6 +298,20 @@ mod tests {
                 .is_none()
         );
         assert!(Head::parse(b"SSH-2.0-OpenSSH_9\r\n\r\n", &from).is_err());
+    }
+
+    /// The server knows the file by these bytes, whatever letters they are.
+    #[test]
+    fn a_redirect_keeps_the_bytes_of_old_servers() {
+        let from = Address::parse("http://a.org").unwrap();
+        for (path, right) in [
+            (b"/\xfcber.zip".as_slice(), "/%FCber.zip"),
+            ("/über.zip".as_bytes(), "/%C3%BCber.zip"),
+        ] {
+            let head = [b"HTTP/1.1 302 F\r\nLocation: ", path, b"\r\n\r\n"].concat();
+            let (head, _) = Head::parse(&head, &from).unwrap().unwrap();
+            assert_eq!(from.join(&head.location).unwrap().target(), right);
+        }
     }
 
     #[test]

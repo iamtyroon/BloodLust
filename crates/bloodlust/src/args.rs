@@ -1,5 +1,7 @@
 //! The command line: what a person or another program asks for when BloodLust is started.
 
+use std::ffi::OsString;
+
 use bloodlust_link::protocol::{Link, Offer, Start, Via};
 
 pub(crate) const HELP: &str = "\
@@ -66,7 +68,10 @@ const BARE: [&str; 10] = [
 ];
 
 /// Reads the arguments. The error is for the person who wrote them.
-pub(crate) fn read(args: impl IntoIterator<Item = String>) -> Result<Command, String> {
+pub(crate) fn read(args: impl IntoIterator<Item = impl Into<OsString>>) -> Result<Command, String> {
+    let args = args.into_iter().map(|arg| arg.into().into_string());
+    let args: Result<Vec<String>, OsString> = args.collect();
+    let args = args.map_err(|arg| format!("{} is not valid text.", arg.to_string_lossy()))?;
     Line::of(args)?.command()
 }
 
@@ -295,6 +300,19 @@ mod tests {
 
     fn of(line: &str) -> Result<Command, String> {
         read(line.split_whitespace().map(str::to_owned))
+    }
+
+    /// The name of a folder from an old computer, for one.
+    #[cfg(unix)]
+    #[test]
+    fn what_is_no_text_is_told_to_whoever_wrote_it() {
+        use std::os::unix::ffi::OsStringExt as _;
+        let folder = OsString::from_vec(b"/disc/caf\xe9".to_vec());
+        let line = ["--folder".into(), folder, "https://a.example.org/1".into()];
+        assert_eq!(
+            read(line),
+            Err("/disc/caf\u{fffd} is not valid text.".to_owned())
+        );
     }
 
     fn added(line: &str) -> Add {

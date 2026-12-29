@@ -25,6 +25,7 @@ const MENU = [
 export function start(api, fetch = undefined) {
 	const found = new Found(api);
 	let heldUntil = 0;
+	let noted = Promise.resolve();
 
 	api.runtime.onInstalled.addListener(async ({ reason }) => {
 		await api.contextMenus.removeAll();
@@ -39,7 +40,8 @@ export function start(api, fetch = undefined) {
 
 	api.webRequest.onBeforeRequest.addListener(
 		({ method, url }) => {
-			if (method !== "GET") notePosted(api, url);
+			// One after another, so that each sees what the one before has written.
+			if (method !== "GET") noted = noted.then(() => notePosted(api, url)).catch(() => {});
 		},
 		{ urls: EVERYWHERE, types: ["main_frame", "sub_frame", "other"] },
 	);

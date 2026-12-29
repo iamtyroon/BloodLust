@@ -46,7 +46,9 @@ priv fn Engine.run_schedules(mut e: Engine) {
         let mark = e.mark_of(q.id)
         if mark.stop_at is .Some(at) && at <= now {
             e.set_mark(Mark { stop_at: .None, ..mark })
-            e.stop_queue(q.id)
+            // Where the next window begins at once, nothing has to stop.
+            let goes_on = window_now(q.schedule, now, offset) is .Some(next) && next.start <= at && !is_same_start(mark.started, next.start)
+            if !goes_on { e.stop_queue(q.id) }
         }
         let .Some(w) = window_now(q.schedule, now, offset) else { continue }
         // Each start is acted on once. After that a person decides.

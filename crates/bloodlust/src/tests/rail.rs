@@ -65,3 +65,25 @@ fn the_last_category_can_be_reached_at_every_height() {
         }
     }
 }
+
+/// On a new computer no limit has been set, and the switch was on while nothing held anything back.
+#[test]
+fn the_first_press_on_the_limit_sets_one() {
+    let mut hands = Hands::on("hunt", (1280.0, 900.0));
+    hands.0.update(|state, _| {
+        state.change(|settings| {
+            settings.downloads.limit = 0;
+            settings.downloads.limited = false;
+        });
+    });
+    hands.pass();
+    let set = |hands: &mut Hands| {
+        hands.press("thirst/on");
+        let settings = hands.0.state.core.settings.as_ref();
+        settings
+            .map(|own| (own.downloads.limited, own.downloads.limit))
+            .unwrap()
+    };
+    assert_eq!(set(&mut hands), (true, 2_000_000));
+    assert_eq!(set(&mut hands), (false, 2_000_000));
+}

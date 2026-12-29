@@ -1,6 +1,8 @@
 //! What happens before there is a window: the command line is read, and a program that runs
 //! already gets the work.
 
+use std::ffi::OsString;
+use std::io::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::OnceLock;
@@ -51,7 +53,7 @@ pub(crate) fn with_folders(folders: Folders, desktop: bool) {
 }
 
 /// Does what the arguments say. `open` runs the window, and is called only when it is wanted.
-pub(crate) fn start(args: impl IntoIterator<Item = String>, open: impl FnOnce()) -> ExitCode {
+pub(crate) fn start(args: impl IntoIterator<Item = OsString>, open: impl FnOnce()) -> ExitCode {
     let command = match args::read(args) {
         Ok(command) => command,
         Err(problem) => return fail(&format!("{problem} See --help.")),
@@ -184,11 +186,11 @@ impl Purpose {
     }
 }
 
-#[expect(clippy::print_stdout, reason = "somebody asked in a terminal")]
+/// Says it in the terminal. Whoever has read enough of it, as `head` does, may close its end.
 pub(crate) fn say(words: &str) -> ExitCode {
     if !words.is_empty() {
         system::use_console();
-        println!("{words}");
+        let _ = writeln!(std::io::stdout(), "{words}");
     }
     ExitCode::SUCCESS
 }

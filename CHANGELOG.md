@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.0.1 (2026-12-29)
+
+Only repairs.
+
+Downloads:
+
+- With some servers that give parts to one connection and all of the file to others, a file could end as
+  finished and be broken. Its size was right, its content was not.
+- Files come from more servers: those that date the file anew each time, that forbid a second
+  connection, that call all of the file a part, that name the packing wrongly, and old ones that
+  redirect to names with other letters.
+- An impossible size from a server no longer ends the app at each start.
+- With space reserved at once, a paused download no longer says that there is not enough room.
+- A download whose queue is gone can be started again, and a queue that may run around the clock is not
+  interrupted once a day.
+- A proxy is not told a login that stands in a link.
+
+The window:
+
+- The blood in the bars glides again. It moved in small jumps.
+- The fields for a proxy can be written in.
+- A stream that is paused keeps its bar and its percentage.
+- A name in the dialog for new links is left alone while it is being written.
+- The cursor stays in a field after Return, dialogs open in their first field, and keys do nothing in a
+  list that nobody sees.
+
+The extension:
+
+- It takes all links of a page also when the site has many cookies, and leaves the downloads of forms
+  and of sites with other letters in their name to the browser.
+
 ## 1.0.0 (2026-12-28)
 
 The first release.

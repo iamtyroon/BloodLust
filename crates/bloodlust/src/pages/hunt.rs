@@ -281,9 +281,11 @@ fn of_rail(state: &State, look: &Look) -> Vec<(Line, Option<Pick>)> {
     }
     let limit = state.core.settings.as_ref().map(|own| &own.downloads);
     let limit = limit.map(|own| {
-        let line = Line::new("Limit the speed")
-            .detail(state.units().speed(own.limit))
-            .checked(own.limited);
+        let line = Line::new("Limit the speed").checked(own.limited);
+        let line = match own.limit {
+            0 => line,
+            limit => line.detail(state.units().speed(limit)),
+        };
         (line, Some(Pick::Limit))
     });
     let categories = state.core.categories.iter().map(|own| {

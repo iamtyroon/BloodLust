@@ -39,6 +39,10 @@ test("each rule keeps what it is for, and nothing else", () => {
 test("lists are read in every way people write them", () => {
 	assert.deepEqual(readEndings(" .ZIP, *.tar.gz;iso\niso ,"), ["zip", "tar.gz", "iso"]);
 	assert.deepEqual(readSites("https://A.org/x *.b.org, c.org:81"), ["a.org", "b.org", "c.org"]);
+	// Browsers name a host in the way that the name system knows it.
+	const [site] = readSites("https://Bücher.example/x");
+	assert.equal(staysFor({ url: "https://www.bücher.example/a.zip" }, { ...DEFAULTS, key: "k", spared: [site] }, {}), "spared");
+	assert.deepEqual(readSites("[::1]:80 a_b.org 10.0.0.1"), ["[::1]", "a_b.org", "10.0.0.1"]);
 	assert.deepEqual(readKey(" abc ", 5), { key: "abc", port: 5 });
 	assert.deepEqual(readKey("17000:abc", 5), { key: "abc", port: 17000 });
 });

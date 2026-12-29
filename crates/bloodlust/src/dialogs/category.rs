@@ -73,6 +73,11 @@ fn input(look: &Look, key: &str, name: &str, now: &TextEdit, hint: &str, of: Of)
     let field = Field::new(look, format!("category/{key}"), now, name)
         .placeholder(hint)
         .el(|input| {
+            let input = if key == "name" {
+                input.autofocus()
+            } else {
+                input
+            };
             input
                 .on_edit_opt(move |state: &mut State| match &mut state.ask {
                     Some(Ask::Category(draft)) => Some(of(draft)),

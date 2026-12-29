@@ -39,8 +39,11 @@ impl Tide {
 
 /// Brings a level to `to`, which is `step` pixels of the display away. Nobody sees less than two
 /// of them move, so it goes there at once: that is the usual step of a large file, and a spring
-/// for each number would ask for every frame of the display.
-pub fn pour<T: LiveValue>(level: &Live<T>, to: T, step: f32) {
+/// for each number would ask for every frame of the display. A level that is on its way there goes on.
+pub fn pour<T: LiveValue + PartialEq>(level: &Live<T>, to: T, step: f32) {
+    if level.get() == to {
+        return;
+    }
     if step.abs() < 2.0 {
         level.snap(to);
     } else {

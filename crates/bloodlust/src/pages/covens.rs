@@ -63,6 +63,11 @@ impl Covens {
         self.open
     }
 
+    /// Whether what is in the open queue is on the screen, and not only its rules.
+    pub(crate) fn shows_list(&self, look: &Look) -> bool {
+        look.breadth() == Breadth::Wide || !self.rules
+    }
+
     /// For the scenes, as if somebody had pressed the part and written in the fields.
     #[cfg(any(test, feature = "snap"))]
     pub(crate) fn show_rules(&mut self) {
@@ -150,7 +155,7 @@ impl State {
     }
 
     /// Takes what is written in the fields. What cannot be stays there to be put right.
-    fn keep_texts(&mut self) {
+    pub(crate) fn keep_texts(&mut self) {
         let units = self.units();
         let Some(mut queue) = self.queue().cloned() else {
             return;
@@ -232,10 +237,10 @@ pub(crate) fn view(state: &State, look: &Look) -> El {
         let page = page
             .child(standing(state, look, queue))
             .child(parts(state, look, queue));
-        let body = if state.covens.rules {
-            rules(state, look, queue)
-        } else {
+        let body = if state.covens.shows_list(look) {
             content(state, look, queue)
+        } else {
+            rules(state, look, queue)
         };
         (page, body)
     };

@@ -15,6 +15,7 @@ mod offer;
 mod places;
 mod rail;
 mod start;
+mod written;
 
 use bloodlust_link::protocol::{Download, Event, Pulse, Status};
 use rune::{Env, RenderTier, Runtime};

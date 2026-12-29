@@ -56,7 +56,7 @@ const LEAST: (f32, f32) = (480.0, 420.0);
 fn main() -> ExitCode {
     // Rune reads the arguments: which scene, and where to.
     #[cfg(feature = "snap")]
-    if std::env::args().any(|arg| arg == "--snap") {
+    if std::env::args_os().any(|arg| arg == "--snap") {
         app(State::poll).run();
         return ExitCode::SUCCESS;
     }
@@ -64,7 +64,7 @@ fn main() -> ExitCode {
     let _ = system::on_end(window::quit);
     // A click on a message may be why the program was started, so this comes before the window.
     notify::on_click(|id| State::message_clicked(&id));
-    start::start(std::env::args().skip(1), open)
+    start::start(std::env::args_os().skip(1), open)
 }
 
 /// Opens the window, or leaves it in the tray until somebody wants it.

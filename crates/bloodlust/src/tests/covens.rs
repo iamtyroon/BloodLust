@@ -1,6 +1,6 @@
 //! The queues, against what the core makes of them.
 
-use bloodlust_link::protocol::{Event, Msg, Queue};
+use bloodlust_link::protocol::{Download, Event, Msg, Queue};
 use rune::{Key, Mods};
 
 use super::hands::Hands;
@@ -173,4 +173,57 @@ fn keys_reach_nothing_that_is_not_shown() {
     hands.key(Key::Command('a'), all);
     hands.key(Key::Delete, Mods::NONE);
     assert_eq!(hands.sent(), []);
+}
+
+/// In a window with one column the rules of a queue take the place of its list. Nothing may be
+/// removed there that nobody sees.
+#[test]
+fn keys_do_nothing_to_a_list_behind_the_rules() {
+    let all = Mods {
+        cmd: true,
+        ..Mods::NONE
+    };
+    let mut hands = Hands::on("covens-rules", (900.0, 800.0));
+    assert!(!hands.has("row/2"));
+    hands.key(Key::Command('a'), all);
+    hands.key(Key::Down, Mods::NONE);
+    hands.key(Key::Delete, Mods::NONE);
+    assert_eq!(hands.sent(), []);
+    assert_eq!(hands.0.state.selection.len(), 0);
+}
+
+#[test]
+fn another_queue_is_seen_from_its_top() {
+    let mut hands = Hands::on("covens-many", WIDE);
+    hands.0.update(|state, _| {
+        let all = state.core.downloads.values().filter(|own| own.id > 1000);
+        let changed = all.map(|own| Download {
+            queue: Some(2),
+            ..(**own).clone()
+        });
+        let (changed, gone) = (changed.collect(), Vec::new());
+        state.apply(Event::Downloads { changed, gone });
+    });
+    hands.pass();
+    hands.key(Key::End, Mods::NONE);
+    hands.press("coven/2");
+    let first = hands.0.state.list.shown()[0];
+    assert!(hands.has(&format!("row/{first}")));
+}
+
+/// A time that somebody wrote need not lie on a step of the dial.
+#[test]
+fn a_hand_that_is_only_touched_stays_where_it_is() {
+    let mut hands = Hands::on("covens", WIDE);
+    hands.write("covens/1/from", "21:33");
+    hands.enter();
+    let from = |hands: &Hands| hands.queues()[0].schedule.from;
+    assert_eq!(from(&hands), 21 * 60 + 33);
+    hands.press("covens/dial/from");
+    assert_eq!(from(&hands), 21 * 60 + 33);
+    hands.drag(
+        "covens/dial/from",
+        &[[0.0, 0.0], [20.0, -20.0], [40.0, -40.0]],
+    );
+    assert_eq!(from(&hands) % 5, 0);
 }

@@ -44,7 +44,7 @@ pub fn Engine.pause(mut e: Engine, id: u64) {
     e.stop_run(id, .Halt)
 }
 
-priv fn Engine.drop_retry(mut e: Engine, id: u64) {
+pub fn Engine.drop_retry(mut e: Engine, id: u64) {
     if e.list.view(id) is .Some(item) && item.view.status is .Retrying { let _ = e.retries.remove((item.retry_due, id)) }
 }
 
@@ -77,8 +77,8 @@ pub fn Engine.restart(mut e: Engine, id: u64) {
     let .Some(item) = e.list.view(id) else { return }
     let (was_finished, missing) = (item.view.status is .Finished, item.view.missing)
     if was_finished && item.held { return }
-    e.forget_checks(id)
     let old = item.own_file()
+    e.forget_checks(id)
     e.wake_from_start(id)
     // When its own file is gone, one with this name is somebody else's.
     if was_finished && !missing { e.out.push(.Run(.Look { files: [(id, old.path.clone())], why: .Over { id, own: old } })) }
@@ -266,6 +266,7 @@ pub fn Engine.undo_remove(mut e: Engine) {
         if has_file { e.took_place(id) }
     }
     e.put_block(move block, before)
+    e.leave_what_is_gone()
     // Nobody has watched their files in the meantime.
     e.look_for({ i => finished.contains(i.view.id) })
 }

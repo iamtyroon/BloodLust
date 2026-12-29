@@ -115,6 +115,7 @@ impl State {
     /// The window is closed, and the program may go on in the tray. Nobody says then that the
     /// person has left the window.
     pub(crate) fn closed(&mut self, _: &mut Tx) {
+        self.leave_fields();
         self.desk.here = false;
         self.moves.unsee();
         window::leave();

@@ -116,3 +116,22 @@ test "a clock that was years ahead does not keep a queue from its next start" {
     w.pass_to(30 * 60 + 2, 0)
     assert !w.runs()
 }
+
+test "a queue that may always run does not stop for a moment every day" {
+    let w = World.with(2, Served { size: 900_000 })
+    w.clock_says(MONDAY + 9 * HOUR)
+    w.send(.SaveQueue { value: Queue { schedule: every_day(600, .Some(600)), running: false, ..w.window.queues[0].clone() } })
+    w.pass_to(10 * 60 + 1, 0)
+    assert w.runs()
+    w.send(.Offer { value: Offer { queue: .Some(100), ..one_link(X) } })
+    w.until("a run") { w => w.shown(1).status is .Running }
+    let number = w.e.runs[0].number
+    w.pass_to(34 * 60 + 1, 0)
+    assert w.runs() && w.e.runs.len() == 1 && w.e.runs[0].number == number && w.e.runs[0].goal is .None
+    // Without a next day it ends.
+    w.send(.SaveQueue { value: Queue { schedule: only(0, 600, .Some(600)), ..w.window.queues[0].clone() } })
+    w.pass_to(7 * 24 * 60 + 11 * 60, 0)
+    assert w.runs()
+    w.pass_to(8 * 24 * 60 + 10 * 60 + 1, 0)
+    assert !w.runs() && w.wrong == ""
+}

@@ -14,7 +14,7 @@ use crate::app::{self, State};
 use crate::args;
 use crate::figures;
 use crate::menu;
-use crate::offer::Form;
+use crate::offer::{Form, NAME};
 use crate::rail::sign_named;
 
 const KEY: &str = "offer";
@@ -123,11 +123,16 @@ fn one(state: &State, look: &Look, form: &Form, item: &DraftItem) -> El {
 }
 
 fn name_field(look: &Look, form: &Form) -> El {
-    Field::new(look, "offer/name", &form.name.edit, "Name of the file").el(|input| {
+    Field::new(look, NAME, &form.name.edit, "Name of the file").el(|input| {
         input
             .on_edit_opt(|state: &mut State| Some(&mut state.form.as_mut()?.name.edit))
             .on_input_change(|state: &mut State, _| state.name_typed())
             .on_submit(|state: &mut State, _| state.accept(Start::Now))
+            .on_focus_change(|state: &mut State, on, _: &mut Tx| {
+                if !on {
+                    state.name_left();
+                }
+            })
     })
 }
 
@@ -267,7 +272,7 @@ fn row(state: &State, look: &Look, form: &Form, item: &DraftItem) -> El {
     let (key, on) = (item.key, item.chosen);
     let ink = if on { theme.ink } else { theme.ink_faint };
     let name = if form.naming == Some(key) {
-        name_field(look, form).grow(1.0).min_w(0.0).autofocus()
+        name_field(look, form).grow(1.0).min_w(0.0)
     } else {
         line(&*item.name, type_::BODY, ink)
             .help_when_truncated(&*item.name)
@@ -301,7 +306,7 @@ fn row(state: &State, look: &Look, form: &Form, item: &DraftItem) -> El {
         .children(quality)
         .children((!narrow).then(|| {
             Button::sign(look, format!("offer/rename/{key}"), Sign::Edit, "Rename")
-                .on_press(move |state: &mut State| state.name_link(key))
+                .on_press(move |state: &mut State, tx: &mut Tx| state.name_link(key, tx))
         }))
         .children(known);
     look.motion.row(row)

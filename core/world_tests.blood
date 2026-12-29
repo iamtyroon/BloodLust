@@ -14,6 +14,8 @@ pub struct Served {
     tag: str = ""
     /// When it was changed, as the server says it.
     modified: str = ""
+    /// It says that it was changed just now, whenever it is asked.
+    always_new: bool = false
     /// Counts up when the file changes.
     version: u64 = 1
     media: str = "application/octet-stream"
@@ -26,6 +28,12 @@ pub struct Served {
     retry_after: u64 = 0
     /// So many connections it has at once. It is busy for any more.
     at_once: u64 = std.u64.MAX
+    /// So many get the part that they want at once. Any more get all of the file.
+    parts_at_once: u64 = std.u64.MAX
+    /// The status that those get.
+    too_many: u16 = 503
+    /// It counts a connection for a moment longer than it sends.
+    lingers: bool = false
 }
 
 @derive(std.Show, Copy)
@@ -110,6 +118,8 @@ pub struct World {
     /// When the window was asked for a text, and connections that a busy server did not want.
     texts: Vec<i64> = []
     knocks: u64 = 0
+    /// The tag of a file whose server has not seen yet that a lane is over.
+    lingering: Option<u64> = .None
     to_core: Vec<Msg> = []
 
     calls: Vec<(u64, HostCall)> = []
@@ -407,7 +417,7 @@ pub fn World.answer_of(w: World, url: str) -> Answer {
     if s.refuses != 0 { return Answer { status: s.refuses, retry_after: s.retry_after, ..none } }
     Answer {
         status: if s.ranges { 206 } else { 200 }, url: url.clone(), size: if s.tells_size { .Some(s.size) } else { .None }, ranges: s.ranges,
-        etag: if !s.tells_tag { "" } else if s.tag.is_empty() { "\"${tag_of(url, s)}\"" } else { s.tag.clone() }, modified: s.modified.clone(), media: s.media.clone(), disposition: s.disposition.clone(), retry_after: 0,
+        etag: if !s.tells_tag { "" } else if s.tag.is_empty() { "\"${tag_of(url, s)}\"" } else { s.tag.clone() }, modified: if s.always_new { "step ${w.steps}" } else { s.modified.clone() }, media: s.media.clone(), disposition: s.disposition.clone(), retry_after: 0,
     }
 }
 
@@ -478,13 +488,16 @@ pub fn World.do_order(mut w: World, move order: VeinOrder) {
             let a = w.answer_of(request.url)
             let s = w.web.get_view(request.url)
             let end = if s is .Some(x) { x.size } else { 0 }
+            if whole && from != 0 { w.blame("all of the file is written behind byte $from") }
+            if s is .Some(x) && w.lanes.count({ l => l.tag == tag_of(request.url, x) }) >= x.parts_at_once { a.ranges = false }
             let bad: Option<Trouble> = if w.is_unlucky() {
                 .Some(trouble_with(if w.pick(2) == 0 { .Cut } else { .Silence }, .None))
             } else if a.status >= 400 {
                 .Some(trouble_with(.Status, .Some(a.clone())))
-            } else if s is .Some(x) && w.lanes.count({ l => l.tag == tag_of(request.url, x) }) >= x.at_once {
+            } else if s is .Some(x) && w.lanes.count({ l => l.tag == tag_of(request.url, x) }) + (if x.lingers && w.lingering == .Some(tag_of(request.url, x)) { 1 } else { 0 }) >= x.at_once {
                 w.knocks += 1
-                .Some(trouble_with(.Status, .Some(Answer { status: 503, ..a.clone() })))
+                w.lingering = .None
+                .Some(trouble_with(.Status, .Some(Answer { status: if s is .Some(x) { x.too_many } else { 503 }, ..a.clone() })))
             } else if !whole && a.ranges && from >= end {
                 .Some(trouble_with(.Status, .Some(Answer { status: 416, size: .Some(end), ..a.clone() })))
             } else if (!whole && !a.ranges) || wants_all(request, a) || (size is .Some(n) && a.size is .Some(m) && n != m) {
@@ -525,6 +538,7 @@ pub fn World.end_lane(mut w: World, i: u64, move end: End) {
     let place = Place { flow: l.flow, lane: l.lane, at: if l.cipher { l.at - l.from } else { l.at } }
     if w.flows.find_index({ f => f.flow == l.flow }) is .Some(n) { w.flows[n].ended.push(place) }
     let full = l.at == l.until
+    if full { w.lingering = .Some(l.tag) }
     w.reports.push(.Ended { flow: l.flow, lane: l.lane, at: place.at, end: if full { .Full } else { end } })
 }
 

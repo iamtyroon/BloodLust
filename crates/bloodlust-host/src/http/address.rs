@@ -94,7 +94,13 @@ impl Address {
 
 /// Spells a host such as `bücher.example` the way the name system knows it.
 fn with_ascii_host(text: &str) -> String {
-    let Some((scheme, rest)) = text.split_once("//") else {
+    // A host comes first or after a scheme. Later on two slashes are a part of the path.
+    let begins = |before: &str| {
+        let scheme = before.strip_suffix(':');
+        before.is_empty() || scheme.is_some_and(|scheme| !scheme.contains(['/', '?', '#']))
+    };
+    let parts = text.split_once("//");
+    let Some((scheme, rest)) = parts.filter(|(before, _)| begins(before)) else {
         return text.to_owned();
     };
     let end = rest.find(['/', '?', '#', '\\']).unwrap_or(rest.len());
@@ -241,6 +247,16 @@ mod tests {
         let from = Address::parse("https://example.org/a/b?c").unwrap();
         assert_eq!(from.join("../d").unwrap().as_str(), "https://example.org/d");
         assert_eq!(from.join("//example.net/e").unwrap().host(), "example.net");
+        // Two slashes further on begin no host.
+        for (path, right) in [
+            ("/old//bücher/1", "/old//b%C3%BCcher/1"),
+            (
+                "/get?from=http://bücher.example/",
+                "/get?from=http://b%C3%BCcher.example/",
+            ),
+        ] {
+            assert_eq!(from.join(path).unwrap().target(), right);
+        }
         from.join("javascript:alert(1)").unwrap_err();
     }
 }

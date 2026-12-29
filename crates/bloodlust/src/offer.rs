@@ -2,11 +2,14 @@
 //! known of the links themselves is in the core's draft.
 
 use bloodlust_link::protocol::{Draft, DraftEdit, Id, Msg, Offer, Start, Via};
-use rune::TextEdit;
+use rune::{TextEdit, Tx};
 
 use crate::app::State;
 use crate::dialogs::edit::Wrong;
 use crate::echo::Echo;
+
+/// The field for the name of a link.
+pub(crate) const NAME: &str = "offer/name";
 
 /// The dialog's own state. It is there as long as the core has a draft.
 #[derive(Debug, Default)]
@@ -16,6 +19,9 @@ pub(crate) struct Form {
     /// The one whose name is being written, and the name.
     pub(crate) naming: Option<u32>,
     pub(crate) name: Echo,
+    /// Somebody is writing that name. The core may take only a part of it, and half a word can be
+    /// one that no file may have, so what became of it is shown when the field is left.
+    writing: bool,
     pub(crate) user: Echo,
     pub(crate) password: TextEdit,
     pub(crate) limit: TextEdit,
@@ -31,14 +37,18 @@ impl Form {
             .heard(draft.folder.as_deref().unwrap_or_default());
         self.user.heard(&draft.user);
         // One alone needs no press to be renamed.
-        if let [only] = &*draft.items {
+        if let [only] = &*draft.items
+            && self.naming != Some(only.key)
+        {
             self.naming = Some(only.key);
+            self.writing = false;
         }
         let named = draft
             .items
             .iter()
             .find(|item| Some(item.key) == self.naming);
         match named {
+            Some(_) if self.writing => {}
             Some(item) => self.name.heard(&item.name),
             None => self.naming = None,
         }
@@ -62,6 +72,7 @@ impl State {
         } else {
             self.form = None;
             self.missed = None;
+            self.menu = self.menu.take().filter(|menu| !menu.is_of_offer());
         }
     }
 
@@ -70,7 +81,7 @@ impl State {
     }
 
     /// Writes another name for this one.
-    pub(crate) fn name_link(&mut self, key: u32) {
+    pub(crate) fn name_link(&mut self, key: u32, tx: &mut Tx) {
         let items = self.core.draft.iter().flat_map(|draft| &draft.items);
         let Some(item) = items.into_iter().find(|item| item.key == key) else {
             return;
@@ -79,7 +90,9 @@ impl State {
         if let Some(form) = &mut self.form {
             form.naming = Some(key);
             form.name = name;
+            form.writing = false;
         }
+        tx.focus_when_shown(NAME, true);
     }
 
     pub(crate) fn links_typed(&mut self) {
@@ -94,7 +107,16 @@ impl State {
             && let Some(key) = form.naming
         {
             let name = form.name.typed();
+            form.writing = true;
             self.edit_draft(DraftEdit::Name { key, name });
+        }
+    }
+
+    /// The field with the name is left, and shows what the core has made of it.
+    pub(crate) fn name_left(&mut self) {
+        if let (Some(form), Some(draft)) = (&mut self.form, &self.core.draft) {
+            form.writing = false;
+            form.take(draft);
         }
     }
 

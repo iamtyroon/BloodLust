@@ -19,6 +19,9 @@ use crate::pages::hunt::SEARCH;
 pub(crate) const SCALES: [u32; 8] = [75, 90, 100, 110, 125, 150, 175, 200];
 const USUAL: u32 = 100;
 
+/// The limit of the speed that the fields for one give as an example.
+const FIRST_LIMIT: &str = "2 MB/s";
+
 /// The next larger or smaller one, or the same where there is none.
 pub(crate) fn scale_after(now: u32, larger: bool) -> u32 {
     let next = if larger {
@@ -50,11 +53,19 @@ impl State {
             || self.ask.is_some()
     }
 
+    /// Whether the page has a list, and shows it.
+    fn is_list_seen(&self) -> bool {
+        match self.page {
+            Page::Hunt | Page::Crypt => true,
+            Page::Covens => self.covens.shows_list(&self.look()),
+            Page::Sanctum => false,
+        }
+    }
+
     /// Whatever stands over the page has the keys for itself, but the program can always be ended.
     fn take_key(&mut self, command: Command, tx: &mut Tx) -> bool {
         let over = self.is_covered() || self.menu.is_some();
-        // On this page nobody sees the list.
-        let unseen = self.page == Page::Sanctum && command.is_of_list();
+        let unseen = !self.is_list_seen() && command.is_of_list();
         if over && command != Command::Quit || unseen {
             return false;
         }
@@ -148,9 +159,17 @@ impl State {
         }
     }
 
-    /// The limit of the speed on or off. What it is stays.
+    /// The limit of the speed on or off. What it is stays. Where nobody has set one yet it gets
+    /// the first one, because a limit of nothing would hold nothing back.
     pub(crate) fn turn_limit(&mut self) {
-        self.change(|settings| settings.downloads.limited = !settings.downloads.limited);
+        let first = self.units().read(FIRST_LIMIT).unwrap_or_default();
+        self.change(|settings| {
+            let own = &mut settings.downloads;
+            own.limited = !own.limited;
+            if own.limited && own.limit == 0 {
+                own.limit = first;
+            }
+        });
     }
 
     fn step(&mut self, by: isize, extend: bool, tx: &mut Tx) {

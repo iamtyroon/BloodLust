@@ -9,7 +9,7 @@ use rune::{Key, Mods, QuitReason, RenderTier, Tx};
 
 use super::hands::Hands;
 use super::{nothing_runs, settle};
-use crate::app::{Page, State};
+use crate::app::{Menu, Page, State};
 use crate::bridge::{Dead, Incoming};
 use crate::dialogs::{Ask, site};
 use crate::keys::Command;
@@ -475,4 +475,48 @@ fn a_pulse_with_other_counts_draws_no_more_frames_than_one_without() {
     };
     // The one frame that the words need.
     assert!(frames(1) <= frames(0) + 1);
+}
+
+/// Its page or its dialog is gone, and nobody could close it: all keys would be dead.
+#[test]
+fn a_menu_goes_with_what_it_hangs_in() {
+    type Way = fn(&mut State, &mut Tx);
+    let ways: [(&str, Way); 2] = [
+        // Somebody clicks on a message of the desktop.
+        ("covens-after", |state, tx| state.show(3, tx)),
+        ("offer", |state, _| {
+            state.menu = Some(Menu::OfferQueue);
+            state.apply(Event::Draft(None));
+        }),
+    ];
+    for (scene, way) in ways {
+        let mut hands = Hands::on(scene, LARGE);
+        hands.0.update(way);
+        hands.pass();
+        hands.sent();
+        hands.key(
+            Key::Command('p'),
+            Mods {
+                cmd: true,
+                ..Mods::NONE
+            },
+        );
+        assert_eq!(hands.sent(), [Msg::PauseAll], "{scene}");
+    }
+}
+
+/// The last change is lost with the core, and the settings show what holds.
+#[test]
+fn a_change_that_the_core_never_saw_is_not_shown_after_a_restart() {
+    let mut hands = Hands::on("sanctum-downloads", LARGE);
+    let at_once = |state: &State| state.core.settings.as_ref().unwrap().downloads.at_once;
+    hands.0.update(|state, _| {
+        state.change(|settings| settings.downloads.at_once = 4);
+        let kept = (**state.core.settings.as_ref().unwrap()).clone();
+        state.apply(Event::Settings(kept.clone()));
+        state.change(|settings| settings.downloads.at_once = 5);
+        state.restart();
+        state.apply(Event::Settings(kept));
+    });
+    assert_eq!(at_once(&hands.0.state), 4);
 }

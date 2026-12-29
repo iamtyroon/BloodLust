@@ -65,6 +65,14 @@ impl What {
         }
     }
 
+    /// The field while nobody writes in it. Rune reaches for the text of a password that does not
+    /// know yet that it is one, and that would end the writing in any other field.
+    fn still(self, settings: &Settings, units: Units) -> TextEdit {
+        let mut still = TextEdit::new(self.shown(settings, units));
+        still.set_secure(self == Self::ProxyPassword);
+        still
+    }
+
     /// Puts `text` into the settings. `None` when it cannot hold.
     fn write(self, text: &str, settings: &mut Settings, units: Units) -> Option<()> {
         let whole = text;
@@ -131,7 +139,7 @@ pub(super) fn field(state: &State, look: &Look, what: What) -> El {
     let units = state.units();
     let own = state.sanctum.written.as_ref();
     let own = own.filter(|(own, _)| *own == what);
-    let still = TextEdit::new(what.shown(settings, units));
+    let still = what.still(settings, units);
     let edit = own.map_or(&still, |(_, edit)| edit);
     let wrong = own.is_some_and(|(_, edit)| {
         let mut tried = (**settings).clone();
@@ -148,10 +156,10 @@ pub(super) fn field(state: &State, look: &Look, what: What) -> El {
     let field = field.el(|input| {
         input
             .on_edit_opt(move |state: &mut State| state.write_in(what))
-            .on_submit(|state: &mut State, _: &mut Tx| state.written())
+            .on_submit(|state: &mut State, _: &mut Tx| state.entered())
             .on_focus_change(|state: &mut State, on, _: &mut Tx| {
                 if !on {
-                    state.written();
+                    let _ = state.written();
                 }
             })
     });
@@ -162,27 +170,40 @@ impl State {
     fn write_in(&mut self, what: What) -> Option<&mut TextEdit> {
         let own = self.sanctum.written.as_ref();
         if own.is_none_or(|(own, _)| *own != what) {
-            self.written();
-            let shown = what.shown(self.core.settings.as_ref()?, self.units());
-            self.sanctum.written = Some((what, TextEdit::new(&shown)));
+            let _ = self.written();
+            let shown = what.still(self.core.settings.as_ref()?, self.units());
+            self.sanctum.written = Some((what, shown));
         }
         self.sanctum.written.as_mut().map(|(_, edit)| edit)
     }
 
+    /// The window goes, and with it whoever is in a field that is sent when it is left.
+    pub(crate) fn leave_fields(&mut self) {
+        let _ = self.written();
+        self.keep_texts();
+    }
+
+    /// Return is pressed. It counts like leaving the field, but whoever writes stays in it.
+    fn entered(&mut self) {
+        let own = self.written();
+        if let (Some((what, mut edit)), Some(settings)) = (own, &self.core.settings) {
+            edit.replace_text(what.shown(settings, self.units()));
+            self.sanctum.written = Some((what, edit));
+        }
+    }
+
     /// The field is left. What cannot hold is forgotten, and what held before is there again.
-    fn written(&mut self) {
+    fn written(&mut self) -> Option<(What, TextEdit)> {
         let units = self.units();
-        let (Some((what, edit)), Some(settings)) =
-            (self.sanctum.written.take(), &self.core.settings)
-        else {
-            return;
-        };
+        let (what, edit) = self.sanctum.written.take()?;
+        let settings = self.core.settings.as_ref()?;
         let mut new = (**settings).clone();
         if edit.text != what.shown(settings, units)
             && what.write(&edit.text, &mut new, units).is_some()
         {
             self.change(|settings| *settings = new);
         }
+        Some((what, edit))
     }
 }
 

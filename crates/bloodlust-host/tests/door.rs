@@ -216,7 +216,7 @@ fn a_browser_gets_in_with_its_key_only_and_only_while_it_may() {
         400
     );
     let large = format!(
-        "POST /offer HTTP/1.1\r\nHost: localhost:{port}\r\nContent-Length: 9000000\r\n{key}\r\n"
+        "POST /offer HTTP/1.1\r\nHost: localhost:{port}\r\nContent-Length: 40000000\r\n{key}\r\n"
     );
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     stream.write_all(large.as_bytes()).unwrap();
@@ -246,6 +246,33 @@ fn a_browser_gets_in_with_its_key_only_and_only_while_it_may() {
     door.browser(None).unwrap();
     // Our own way is not touched by any of this.
     Client::find(&folder.0).unwrap().show().unwrap();
+}
+
+/// The browser sends no more links at once, and a site that somebody has used for long may have so
+/// many cookies.
+#[test]
+fn all_links_of_a_page_fit_through_with_their_cookies() {
+    let folder = Folder::new("large");
+    let (door, hears) = door(&folder);
+    let port = browser(&door);
+    let links = (0..2000).map(|at| Link {
+        url: format!("https://example.org/{at}"),
+        headers: vec![Header {
+            name: "Cookie".into(),
+            value: "a".repeat(8000),
+        }],
+        ..Link::default()
+    });
+    let offer = Offer {
+        links: links.collect(),
+        ..Offer::default()
+    };
+    let body = serde_json::json!({ "offer": offer, "queue": null }).to_string();
+    let key = format!("Authorization: Bearer {KEY}\r\n");
+    assert_eq!(call(port, "POST /offer", &key, &body).0, 204);
+    assert!(
+        matches!(hears.recv().unwrap(), Knock::Offer { offer, .. } if offer.links.len() == 2000)
+    );
 }
 
 #[test]

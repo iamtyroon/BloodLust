@@ -70,9 +70,15 @@ pub fn Engine.remove_queue(mut e: Engine, id: u64) {
     e.realm.marks.retain { m => m.queue != id }
     for d in [x.view.id for x in e.list.items if x.view.queue == .Some(id)] {
         e.put_back(d)
+        let rests = !running && e.list.view(d) is .Some(x) && !x.asked && (x.view.status is .Waiting || x.view.status is .Retrying)
+        if rests { e.drop_retry(d) }
         e.list.change(d) { mut item =>
             item.view.queue = .None
-            if !running && !item.asked && item.view.status is .Waiting { item.view.status = .Resting }
+            if rests {
+                item.view.status = .Resting
+                item.view.fault = .None
+                item.view.retry_at = 0
+            }
         }
     }
     e.forget_queue_limit(id)
@@ -129,6 +135,19 @@ pub fn Engine.reset_categories(mut e: Engine) {
         e.list.change(id) { mut item => if item.view.category is .Some(c) { item.view.category = names.get_cloned(c) } }
     }
     e.categories_changed()
+}
+
+/// Downloads of a queue or a category that is gone are in none. Those that waited there are left to
+/// rest: nothing would ever start them there.
+pub fn Engine.leave_what_is_gone(mut e: Engine) {
+    let lost = [x.view.id for x in e.list.items if x.view.queue is .Some(q) && e.realm.queue(q) is .None]
+    for id in lost {
+        e.list.change(id) { mut item =>
+            item.view.queue = .None
+            if item.view.status is .Waiting { item.view.status = .Resting }
+        }
+    }
+    e.leave_categories()
 }
 
 /// Downloads of a category that is gone are in none.

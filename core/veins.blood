@@ -9,7 +9,8 @@ priv const JUDGE_AFTER: u64 = 5 * SECOND
 /// Everything a request for this download needs.
 pub fn Engine.request_for(e: Engine, item: Item) -> Request {
     let request = e.request_at(item, item.view.url)
-    request.same_as = item.same_as.clone()
+    // What starts at the first byte each time goes on with nothing.
+    if item.view.resumable != .Some(false) { request.same_as = item.same_as.clone() }
     request
 }
 
@@ -230,7 +231,7 @@ priv fn Engine.began(mut e: Engine, i: u64, lane: u64, a: Answer) {
         e.runs[i].plan.set_size(size)
         e.list.change(e.runs[i].id) { mut item => item.view.size = .Some(size) }
     }
-    if a.ranges { e.runs[i].proven = true }
+    if a.ranges && !e.starts_over(i) { e.runs[i].proven = true }
     e.go_on(i)
 }
 
@@ -265,8 +266,13 @@ priv fn Engine.starts_over(e: Engine, i: u64) -> bool {
 priv fn Engine.lane_failed(mut e: Engine, i: u64, t: Trouble) {
     let id = e.runs[i].id
     let flowing = e.runs[i].plan.segments.count { s => s.flowing }
-    if e.runs[i].plan.here() == 0 && !e.starts_over(i) && t.kind is .Changed && t.answer is .Some(a) && e.sent_all_of_it(i, a) {
+    if !e.runs[i].proven && e.runs[i].plan.here() == 0 && !e.starts_over(i) && t.kind is .Changed && t.answer is .Some(a) && e.sent_all_of_it(i, a) {
         // It promised parts and has none. Then it is all of it at once.
+        e.list.change(id) { mut item => item.view.resumable = .Some(false) }
+        return e.go_on(i)
+    }
+    if !e.runs[i].proven && e.runs[i].plan.here() == 0 && !e.starts_over(i) && t.kind is .Changed && t.answer is .Some(a) && a.size is .Some(size) && e.runs[i].plan.size() == .Some(size) {
+        // Its sign is another one each time, so parts cannot be told to belong together.
         e.list.change(id) { mut item => item.view.resumable = .Some(false) }
         return e.go_on(i)
     }
@@ -278,7 +284,14 @@ priv fn Engine.lane_failed(mut e: Engine, i: u64, t: Trouble) {
     let (fault, verdict) = e.judge_lane(i, t)
     match verdict {
         .Final => {
-            if flowing == 0 || !(t.kind is .Status) { return e.fail(i, move fault) }
+            if !(t.kind is .Status) { return e.fail(i, move fault) }
+            if flowing == 0 {
+                if e.runs[i].wait_until > e.now.ns { return }
+                if !e.runs[i].proven || e.runs[i].fails > 0 { return e.fail(i, move fault) }
+                // It may still count the one that has just ended, so it is asked once more, by one alone.
+                e.runs[i].most_lanes = 1
+                return e.lane_later(i, move fault, 0, 1)
+            }
             // It lets others through, so it wants fewer of us.
             e.runs[i].most_lanes = flowing
         }

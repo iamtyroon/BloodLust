@@ -113,7 +113,7 @@ pub(super) fn dialog(state: &State, look: &Look, draft: &Draft) -> El {
     let units = state.units();
     let host = Field::new(look, "site/host", &draft.host, "Site")
         .placeholder("example.org, with everything below it")
-        .el(|input| hang(input, |draft| &mut draft.host));
+        .el(|input| hang(input, |draft| &mut draft.host).autofocus());
     let user = Field::new(look, "site/user", &draft.user, "User name")
         .placeholder("None")
         .el(|input| hang(input, |draft| &mut draft.user));

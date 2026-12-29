@@ -115,10 +115,18 @@ fn turn(drag: &mut Drag, start: [f32; 2], held: impl FnOnce() -> Hand) -> (bool,
         drag.data_rect = [start[0], start[1], which, f32::from(held.at)];
     }
     let [x, y, which, before] = drag.data_rect;
-    let now = if drag.cancelled {
-        minute(before / f32::from(DAY) * TAU)
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a minute of the day, put there above"
+    )]
+    let before = before as u16;
+    let now = minute((x + drag.dx).atan2(-(y + drag.dy)));
+    // A time that was written can lie between two steps. A hand that is only touched keeps it.
+    let now = if drag.cancelled || now == minute(angle(before)) {
+        before
     } else {
-        minute((x + drag.dx).atan2(-(y + drag.dy)))
+        now
     };
     (which > 0.5, now)
 }

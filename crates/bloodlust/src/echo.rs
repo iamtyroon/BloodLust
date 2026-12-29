@@ -63,7 +63,9 @@ impl Echo {
         if self.told.0.iter().any(|told| told == text) {
             self.told.is_old(&text.to_owned());
         } else {
-            *self = Self::new(text);
+            // Whoever is in the field stays in it.
+            self.edit.replace_text(text);
+            self.told = Told(vec![text.to_owned()]);
         }
     }
 }

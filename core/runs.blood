@@ -360,10 +360,10 @@ priv fn Engine.known(mut e: Engine, i: u64) {
 /// The room has to be enough for this one and for all that fill the same folder now.
 priv fn Engine.spaced(mut e: Engine, i: u64, free: Option<u64>) {
     let folder = if e.list.view(e.runs[i].id) is .Some(item) { item.view.folder.clone() } else { "" }
-    let needed = left_of(e.runs[i])
+    let needed = e.room_for(e.runs[i])
     let others: u64 = 0
     for r in e.runs {
-        if r.phase is .Fetch && e.list.view(r.id) is .Some(item) && item.view.folder == folder { others = others.saturating_add(left_of(r)) }
+        if r.phase is .Fetch && e.list.view(r.id) is .Some(item) && item.view.folder == folder { others = others.saturating_add(e.room_for(r)) }
     }
     if free is .Some(bytes) && needed > bytes.saturating_sub(others) {
         return e.fail(i, space_fault(size_words(needed), size_words(bytes.saturating_sub(others))))
@@ -371,8 +371,13 @@ priv fn Engine.spaced(mut e: Engine, i: u64, free: Option<u64>) {
     e.open(i)
 }
 
-/// Bytes that a run will still write, as far as that is known.
-priv fn left_of(r: Run) -> u64 { if r.plan.size() is .Some(size) { size.saturating_sub(r.plan.here()) } else { 0 } }
+/// Bytes that a run will still take from the disk, as far as that is known. A file that has taken all
+/// of its room at once needs no more.
+priv fn Engine.room_for(e: Engine, r: Run) -> u64 {
+    let .Some(size) = r.plan.size() else { return 0 }
+    if e.settings.downloads.allocate is .Full && (r.phase is .Fetch || r.length >= size) { return 0 }
+    size.saturating_sub(r.plan.here())
+}
 
 priv fn Engine.open(mut e: Engine, i: u64) {
     e.runs[i].phase = .Open

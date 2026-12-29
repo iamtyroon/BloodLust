@@ -106,3 +106,90 @@ fn a_word_about_some_links_is_no_fault_of_the_others() {
     assert!(all.iter().any(told));
     assert!(!is_red(&hands, "Links, one per line") && hands.0.state.can_accept());
 }
+
+/// The core has this name for the only link now.
+fn name_is(hands: &mut Hands, name: &str) {
+    hands.0.update(|state, _| {
+        let mut draft = (**state.core.draft.as_ref().unwrap()).clone();
+        name.clone_into(&mut draft.items[0].name);
+        state.apply(Event::Draft(Some(draft)));
+    });
+    hands.pass();
+}
+
+fn text_of(hands: &Hands, key: &str) -> String {
+    let all = hands.0.elements();
+    let own = all.iter().find(|el| el.key.as_deref() == Some(key));
+    own.and_then(|el| el.text.clone()).unwrap()
+}
+
+fn type_on(hands: &mut Hands, text: &str) {
+    for letter in text.chars() {
+        hands.key(Key::Text(letter.to_string()), Mods::NONE);
+    }
+}
+
+/// An empty name becomes `download`, and `con` is one that Windows keeps for itself. Both are only
+/// on the way to another one.
+#[test]
+fn half_a_name_is_not_put_right_under_the_hand() {
+    for (begun, made, rest) in [("", "download", "moon.epub"), ("con", "_con", "cert.mp3")] {
+        let mut hands = Hands::on("offer", LARGE);
+        hands.write("offer/name", begun);
+        name_is(&mut hands, made);
+        assert_eq!(text_of(&hands, "offer/name"), begun);
+        hands.sent();
+        type_on(&mut hands, rest);
+        let name = format!("{begun}{rest}");
+        let edit = DraftEdit::Name { key: 0, name };
+        assert_eq!(last(&mut hands), Some(Msg::EditDraft(edit)));
+    }
+}
+
+#[test]
+fn a_name_that_is_left_is_the_one_that_the_file_will_have() {
+    let mut hands = Hands::on("offer", LARGE);
+    hands.write("offer/name", "moon/light");
+    name_is(&mut hands, "moon_light");
+    hands.key(Key::Tab, Mods::NONE);
+    assert_eq!(text_of(&hands, "offer/name"), "moon_light");
+    // The answer to the last letter comes after that.
+    hands.write("offer/name", "con");
+    hands.key(Key::Tab, Mods::NONE);
+    name_is(&mut hands, "_con");
+    assert_eq!(text_of(&hands, "offer/name"), "_con");
+}
+
+/// The browser sends one while somebody writes.
+#[test]
+fn a_link_from_outside_does_not_end_the_writing() {
+    let mut hands = Hands::on("offer-empty", LARGE);
+    hands.press("offer/links");
+    hands.0.update(|state, _| {
+        let mut draft = (**state.core.draft.as_ref().unwrap()).clone();
+        draft.text = "https://a.example.org/moon.iso".to_owned();
+        state.apply(Event::Draft(Some(draft)));
+    });
+    hands.pass();
+    type_on(&mut hands, "x");
+    let text = "https://a.example.org/moon.isox".to_owned();
+    assert_eq!(
+        last(&mut hands),
+        Some(Msg::EditDraft(DraftEdit::Text(text)))
+    );
+}
+
+#[test]
+fn a_press_on_rename_is_enough_to_write_the_name() {
+    let mut hands = Hands::on("offer-many", LARGE);
+    for key in [2, 4] {
+        hands.press(&format!("offer/rename/{key}"));
+        hands.sent();
+        type_on(&mut hands, "x");
+        let sent = last(&mut hands);
+        assert!(
+            matches!(&sent, Some(Msg::EditDraft(DraftEdit::Name { key: own, .. })) if *own == key),
+            "{sent:?}"
+        );
+    }
+}

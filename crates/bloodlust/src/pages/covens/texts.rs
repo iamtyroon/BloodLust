@@ -93,12 +93,16 @@ impl Texts {
 
     /// Writes everything as `own` says it, but leaves what is wrong to be put right.
     pub(super) fn tidy(&mut self, own: &Queue, wrong: &[Wrong], units: Units) {
-        let written = std::mem::replace(self, Self::of(own, units));
-        for wrong in wrong {
-            match wrong {
-                Wrong::Limit => self.limit = written.limit.clone(),
-                Wrong::From => self.from = written.from.clone(),
-                Wrong::Until => self.until = written.until.clone(),
+        let new = Self::of(own, units);
+        for (own, new, may_be) in [
+            (&mut self.name, new.name, None),
+            (&mut self.limit, new.limit, Some(Wrong::Limit)),
+            (&mut self.from, new.from, Some(Wrong::From)),
+            (&mut self.until, new.until, Some(Wrong::Until)),
+        ] {
+            let stays = may_be.is_some_and(|may_be| wrong.contains(&may_be));
+            if !stays {
+                put(own, &new);
             }
         }
     }
@@ -114,9 +118,16 @@ impl Texts {
             (&mut self.until, old.until, new.until),
         ] {
             if old.text != new.text {
-                *own = new;
+                put(own, &new);
             }
         }
+    }
+}
+
+/// Whoever is in the field stays in it.
+fn put(own: &mut TextEdit, new: &TextEdit) {
+    if own.text != new.text {
+        own.replace_text(&*new.text);
     }
 }
 

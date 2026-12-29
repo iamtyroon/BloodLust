@@ -17,7 +17,7 @@ use bloodlust_art::widgets::scrolling;
 use bloodlust_art::{Breadth, Look, space};
 use rune::El;
 
-use crate::app::State;
+use crate::app::{Page, State};
 use crate::list::Query;
 use crate::rail;
 
@@ -47,11 +47,12 @@ fn one_list(state: &State, look: &Look, name: &str, all: El) -> El {
     let Query {
         filter,
         category,
-        queue,
+        queue: _,
         sort,
         down,
         search: _,
     } = &state.query;
+    let queue = state.covens.open().filter(|_| state.page == Page::Covens);
     let which = (filter, category, queue, sort, down);
     let list = scrolling(all)
         .key(format!("{name}/{which:?}"))

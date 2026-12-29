@@ -11,6 +11,8 @@ pub struct Check {
     pub path: str
     pub algorithm: Algorithm
     pub started: bool = false
+    /// Nobody waits for it any more, whatever it says.
+    pub stopped: bool = false
 }
 
 /// Puts a check behind the others. The number of a finished file's check is 0 as its run.
@@ -31,11 +33,16 @@ priv fn Engine.next_check(mut e: Engine) {
 /// Nobody waits for it any more. The lane says when it has let go of the file.
 pub fn Engine.stop_check(mut e: Engine, work: u64) {
     let .Some(i) = e.checks.find_index({ c => c.work == work }) else { return }
-    if e.checks[i].started { e.out.push(.Stop { work }) } else { let _ = e.checks.try_remove(i) }
+    let id = e.checks[i].id
+    if e.checks[i].started {
+        e.checks[i].stopped = true
+        e.out.push(.Stop { work })
+    } else { let _ = e.checks.try_remove(i) }
+    e.list.change(id) { mut item => item.view.checksum = with_read(item.view.checksum, .None, "") }
 }
 
 pub fn Engine.digesting(mut e: Engine, work: u64, read: u64) {
-    let .Some(i) = e.checks.find_index({ c => c.work == work }) else { return }
+    let .Some(i) = e.checks.find_index({ c => c.work == work && !c.stopped }) else { return }
     let id = e.checks[i].id
     e.list.edit(id, Dirt { show: true }) { mut item => item.view.checksum = with_read(item.view.checksum, .Some(read), "") }
 }
@@ -49,6 +56,7 @@ pub fn Engine.digested(mut e: Engine, work: u64, move end: Option<Result<str, Tr
     let .Some(at) = e.checks.find_index({ c => c.work == work }) else { return }
     let check = e.checks.remove(at) catch { NotFound => return }
     e.next_check()
+    if check.stopped { return }
     let found = if end is .Some(.Ok(hex)) { hex.clone() } else { "" }
     e.list.change(check.id) { mut item => item.view.checksum = with_read(item.view.checksum, .None, found) }
     let expected = if e.list.view(check.id) is .Some(item) && item.view.checksum is .Some(sum) { sum.expected.clone() } else { "" }

@@ -20,8 +20,8 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// Calls at the same time. More have to wait.
 const MOST: usize = 32;
 const LONGEST_HEAD: usize = 16 * 1024;
-/// Tens of thousands of links fit in.
-const LONGEST_BODY: usize = 8 * 1024 * 1024;
+/// All that a browser sends at once fits in: 2,000 links, each with as many cookies as servers take.
+const LONGEST_BODY: usize = 32 * 1024 * 1024;
 /// A browser may make so many calls at once, and so many each second after that.
 const BURST: f64 = 60.0;
 const EACH_SECOND: f64 = 20.0;

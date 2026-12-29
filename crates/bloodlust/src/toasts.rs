@@ -122,6 +122,8 @@ impl State {
             self.tell(Tone::Info, "This download is not in the list any more.", "");
             return;
         }
+        // It would belong to a page that is not there, and keep all keys for itself.
+        self.menu = None;
         self.page = Page::Hunt;
         self.show_all();
         self.selection.only(id);

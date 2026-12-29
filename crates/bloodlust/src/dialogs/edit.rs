@@ -174,7 +174,15 @@ pub(super) fn dialog(state: &State, look: &Look, edit: &Edit) -> El {
                 _ => "",
             })
             .invalid(wrong.is_some() && wrong == bad)
-            .el(|input| hang(input, of))
+            .el(|input| {
+                let input = hang(input, of);
+                // The field itself has to say it. What is around it cannot be written in.
+                if bad == Some(Wrong::Name) {
+                    input.autofocus()
+                } else {
+                    input
+                }
+            })
     };
     let password = Field::new(look, "edit/password", &edit.password, "Password")
         .placeholder(if edit.user.text.is_empty() {
@@ -243,7 +251,7 @@ pub(super) fn dialog(state: &State, look: &Look, edit: &Edit) -> El {
     });
     let body = below(space::GAP)
         .w_full()
-        .child(named(look, "Name", name.autofocus()))
+        .child(named(look, "Name", name))
         .child(named(look, "Folder", folder(look, edit, wrong)))
         .child(named(look, "Link", url))
         .child(beside(0.0).child(toggle))

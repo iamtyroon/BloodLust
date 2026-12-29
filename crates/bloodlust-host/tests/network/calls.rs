@@ -46,7 +46,7 @@ fn text(rig: &Rig, request: Request, limit: u64) -> Result<(Answer, String), Tro
 }
 
 #[test]
-fn a_look_learns_everything_from_one_byte() {
+fn a_look_learns_everything_from_two_bytes() {
     let headers = "ETag: \"one\"\nLast-Modified: Wed, 21 Oct 2015 07:28:00 GMT\n\
         Content-Type: application/zip\nContent-Disposition: attachment; filename=\"a b.zip\"";
     let server = Server::start(move |asked, out| {
@@ -70,9 +70,11 @@ fn a_look_learns_everything_from_one_byte() {
         retry_after: 0,
     };
     assert_eq!(answer, right);
-    assert_eq!(server.asked()[1].header("range"), Some("bytes=0-0"));
+    assert_eq!(server.asked()[1].header("range"), Some("bytes=0-1"));
     look(&rig, server.url("/end")).unwrap();
     assert_eq!(server.connections(), 1);
+    let answer = look(&rig, Server::good(1, 1).url("/")).unwrap();
+    assert_eq!((answer.size, answer.ranges), (Some(1), true));
 }
 
 #[test]
@@ -169,6 +171,58 @@ fn a_text_in_an_unknown_packing_is_no_text() {
     assert_eq!(trouble.detail, "the server packs it as br");
 }
 
+/// Many a script takes the 0 in `bytes=0-0` for nothing and sends all of it, but knows every other
+/// part.
+#[test]
+fn a_server_that_stumbles_over_a_zero_knows_parts() {
+    let server = Server::start(|asked, out| {
+        let mut asked = asked.clone();
+        for (_, value) in &mut asked.headers {
+            if value == "bytes=0-0" {
+                *value = "bytes=0-".into();
+            }
+        }
+        out.file(&asked, 1, 5000)
+    });
+    let answer = look(&Rig::new(), server.url("/")).unwrap();
+    assert_eq!((answer.size, answer.ranges), (Some(5000), true));
+}
+
+/// Some call all of it a part, whatever they are asked for.
+#[test]
+fn a_part_that_is_all_of_it_is_the_file() {
+    let server = Server::start(|asked, out| {
+        let last = if asked.path == "/half" { 2499 } else { 4999 };
+        let length = last + 1;
+        out.head(
+            "206 Partial Content",
+            &format!("Content-Length: {length}\nContent-Range: bytes 0-{last}/5000"),
+        )?;
+        out.bytes(1, 0..length)?;
+        Ok(Then::Keep)
+    });
+    let mut rig = Rig::new();
+    let answer = look(&rig, server.url("/")).unwrap();
+    assert_eq!((answer.size, answer.ranges), (Some(5000), false));
+    look(&rig, server.url("/half")).unwrap_err();
+    let (_, body) = text(&rig, request(server.url("/")), 5000).unwrap();
+    assert_ne!(body, "");
+    let draw = |rig: &Rig, lane, path| {
+        rig.open(lane, None);
+        let wish = Wish {
+            whole: true,
+            ..Wish::new(server.url(path))
+        };
+        rig.draw(lane, lane, wish);
+    };
+    draw(&rig, 1, "/");
+    assert_eq!(rig.end(1), (5000, End::Full));
+    rig.close(1);
+    rig.holds(1, 1, 0, 5000);
+    draw(&rig, 2, "/half");
+    assert_eq!(rig.trouble(2).1.kind, TroubleKind::Status);
+}
+
 /// Each byte comes in time, and all of them together would take most of a minute.
 #[test]
 fn a_server_that_drips_does_not_hold_a_text_for_ever() {
@@ -198,6 +252,10 @@ fn secrets_stay_with_the_host_they_are_for() {
             "/away" => target.url("/b").replace("localhost", "127.0.0.1"),
             "/home" => "/b".into(),
             "/loop" => "/loop".into(),
+            // The server gives a login of its own along.
+            "/guest" => target
+                .url("/b")
+                .replace("localhost", "guest:word@127.0.0.1"),
             _ => return out.file(asked, 1, 10),
         };
         out.head("307 There", &format!("Location: {to}\nContent-Length: 0"))?;
@@ -225,6 +283,12 @@ fn secrets_stay_with_the_host_they_are_for() {
     let asked = start.asked();
     assert_eq!(asked.last().unwrap().path, "/b");
     assert!(asked.iter().all(|asked| secrets(asked) == [true; 4]));
+    text(&rig, ask("/guest"), 100).unwrap();
+    let asked = end.asked();
+    assert_eq!(
+        asked.last().unwrap().header("authorization"),
+        Some("Basic Z3Vlc3Q6d29yZA==")
+    );
     let trouble = text(&rig, ask("/loop"), 100).unwrap_err();
     assert_eq!(trouble.kind, TroubleKind::Redirect);
 }
@@ -520,6 +584,27 @@ fn a_proxy_of_the_web_carries_both_kinds() {
     let rig = through(address, "wrong", "x");
     let trouble = look(&rig, safe.url("/")).unwrap_err();
     assert_eq!(trouble.kind, TroubleKind::Proxy, "{trouble:?}");
+}
+
+/// The proxy may write down every address that it is asked for.
+#[test]
+fn a_proxy_reads_no_login_in_an_address() {
+    let proxy = Server::start(|asked, out| {
+        if asked.path.ends_with("/start") {
+            let to = "Location: http://carmilla:styria@castle.invalid/a?b\nContent-Length: 0";
+            out.head("302 Found", to)?;
+            return Ok(Then::Keep);
+        }
+        out.file(asked, 1, 10)
+    });
+    let rig = through(format!("127.0.0.1:{}", proxy.port()), "", "x");
+    look(&rig, "http://castle.invalid/start".into()).unwrap();
+    let asked = &proxy.asked()[1];
+    assert_eq!(asked.path, "http://castle.invalid/a?b");
+    assert_eq!(
+        asked.header("authorization"),
+        Some("Basic Y2FybWlsbGE6c3R5cmlh")
+    );
 }
 
 #[test]

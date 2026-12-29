@@ -169,13 +169,17 @@ priv fn read_trouble(n: std.json.DocNode) -> Option<Trouble> {
     })
 }
 
+/// The size of a file, or nothing when it is more than any disk has: then the server does not know
+/// it. All sizes of the largest list still fit into one number.
+pub fn real_size(size: Option<u64>) -> Option<u64> { if size is .Some(n) && n >= 1 << 48 { .None } else { size } }
+
 priv fn read_answer(n: std.json.DocNode) -> Option<Answer> {
     let status = whole_at(n, "status")?
     if status > std.u16.MAX.to_u64() { return .None }
     .Some(Answer {
         status: status.to_u16(),
         url: str_at(n, "url")?,
-        size: whole_at(n, "size"),
+        size: real_size(whole_at(n, "size")),
         ranges: bool_at(n, "ranges")?,
         etag: str_at(n, "etag")?,
         modified: str_at(n, "modified")?,

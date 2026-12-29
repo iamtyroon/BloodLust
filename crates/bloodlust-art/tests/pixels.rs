@@ -76,6 +76,13 @@ const SCENES: &[Scene] = &[
     }),
     ("most", |state| state.share = Live::new(0.87)),
     ("a large file", |state| state.runs = Some(LARGE)),
+    // A step of it is ten pixels.
+    ("a small file", |state| {
+        state.runs = Some(Runs {
+            step: 0.02,
+            ..LARGE
+        });
+    }),
     ("a large file with a card", |state| {
         state.runs = Some(Runs {
             card: true,
@@ -281,7 +288,10 @@ fn poll(state: &mut State, now: f64, tx: &mut Tx) -> bool {
     if come {
         let bar = (WIDE - POINT) as f32;
         let share = state.share.get() + runs.step;
-        pour(&state.share, share, runs.step * bar);
+        // The app may say the same number more than once.
+        for _ in 0..2 {
+            pour(&state.share, share, (share - state.share.get()) * bar);
+        }
         state.next = now + 0.25;
     }
     let mut again = state.next;
@@ -607,6 +617,7 @@ fn blood_asks_for_few_pictures() {
     for (scene, most) in [
         ("a file that waits", 0),
         ("a third", 0),
+        ("a small file", 600),
         ("a large file", 42),
         ("a large file behind", 42),
         ("a calm large file with a card", 42),

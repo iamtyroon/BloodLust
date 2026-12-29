@@ -135,13 +135,14 @@ async fn wait_for(work: impl FnOnce() -> Result<HostReply> + Send + 'static) -> 
     done.unwrap_or_else(|error| Err(trouble(TroubleKind::Unable, error)))
 }
 
-/// Asks for the first byte, which also shows whether the server knows parts. Some servers stumble
-/// over that question, so they are asked for the whole file then, and only the head is read.
+/// Asks for the first two bytes, which also shows whether the server knows parts. Asked for one, many
+/// scripts take the 0 at the end for nothing and send all. Some servers stumble over any part, so
+/// they are asked for the whole file then, and only the head is read.
 async fn look(http: &Http, request: &Request) -> Result<Answer> {
     let Reply {
         answer, span, body, ..
-    } = http.ask(request, Part::From(0, Some(1))).await?;
-    let first = answer.ranges && span.is_some_and(|span| (span.from, span.until) == (0, 1));
+    } = http.ask(request, Part::From(0, Some(2))).await?;
+    let first = answer.ranges && span.is_some_and(|span| span.from == 0 && span.until <= 2);
     if first {
         body.drain().await;
         return Ok(answer);

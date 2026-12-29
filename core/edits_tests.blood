@@ -505,3 +505,59 @@ test "a file that a missing one has found again is not also that of one that com
     w.rest()
     assert w.shown(2).missing && !w.shown(1).missing && w.wrong == ""
 }
+
+test "a checksum that nobody waits for any more does not look as if it were still worked out" {
+    for removed in [false, true] {
+        for id in [1u64, 2] {
+            let w = two_finished(2)
+            // The second one waits for the first.
+            w.send(.Verify { id: 1, algorithm: .Md5, expected: "" })
+            w.send(.Verify { id: 2, algorithm: .Md5, expected: "" })
+            if removed {
+                w.send(.Remove { ids: [id], files: false })
+                w.send(.UndoRemove)
+            } else {
+                w.send(.EditDownload { id, change: .Name("other.bin") })
+            }
+            w.rest()
+            assert w.shown(id).status is .Finished && w.shown(id).checksum is .Some(sum) && sum.read is .None
+            assert w.shown(3 - id).checksum is .Some(other) && other.found == "0" && w.wrong == ""
+        }
+    }
+}
+
+test "the end of an old checksum says nothing about the one that was asked for after it" {
+    let w = two_finished(2)
+    let good = "d41d8cd98f00b204e9800998ecf8427e"
+    w.sums.insert(w.path("/dl/x.bin"), good.clone())
+    w.send(.Verify { id: 1, algorithm: .Sha1, expected: "" })
+    w.until("it is worked out") { w => w.done[3].len() > 0 }
+    w.send(.Verify { id: 1, algorithm: .Md5, expected: "0123456789abcdef0123456789abcdef" })
+    w.sums.insert(w.path("/dl/x.bin"), "0123456789abcdef0123456789abcdef")
+    w.rest()
+    assert w.shown(1).checksum is .Some(sum) && sum.found == sum.expected && w.wrong == ""
+    assert w.window.notices.any({ n => n.message == "The checksum matches." }) && !w.window.notices.any({ n => n.message == "The checksum does not match." })
+}
+
+test "a download whose queue is gone rests, and can be started" {
+    for undo in [true, false] {
+        let w = World.with(2, Served { size: 900_000 })
+        w.send(.SaveQueue { value: Queue { id: 0, name: "Two", ..default_realm().queues[0].clone() } })
+        w.send(.Offer { value: Offer { queue: .Some(101), ..one_link(X) } })
+        w.rest()
+        if undo {
+            w.send(.Remove { ids: [1], files: false })
+            w.send(.RemoveQueue { id: 101 })
+            w.send(.UndoRemove)
+        } else {
+            // The queues could not be read, and are those of a new installation.
+            w.quit()
+            w.saved_realm = ""
+            w.open()
+        }
+        assert w.shown(1).status is .Resting && w.shown(1).queue is .None
+        w.send(.Resume { ids: [1] })
+        w.rest()
+        assert w.shown(1).status is .Finished && w.wrong == ""
+    }
+}

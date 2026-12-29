@@ -118,6 +118,8 @@ impl Move {
         let share = match size {
             _ if finished => 1.0,
             Some(size) => figures::share(done, size),
+            // A stream that stands still is where its last beat has seen it.
+            None if done > 0 => self.share.get(),
             None => 0.0,
         };
         pour(&self.share, share, (share - self.share.get()) * long);
@@ -128,8 +130,8 @@ impl Move {
             None => "Unknown size".to_owned(),
         });
         self.percent.set(match size {
-            Some(_) => figures::percent(share),
-            None => String::new(),
+            None if share <= 0.0 => String::new(),
+            _ => figures::percent(share),
         });
         let beat = beat.filter(|_| download.status == Status::Running);
         self.speed
@@ -470,8 +472,17 @@ mod tests {
             beats: vec![beat(1, 250, Some(1000))],
             ..Pulse::default()
         };
-        moves.pulse(&pulse, &all(download(1, 250, None)), UNITS);
+        let all = all(download(1, 250, None));
+        moves.pulse(&pulse, &all, UNITS);
         assert!((row.share.get() - 0.25).abs() < 1e-6);
+
+        // Paused or stalled there is no beat of it, and it has come as far as before.
+        moves.pulse(&Pulse::default(), &all, UNITS);
+        assert!((row.share.get() - 0.25).abs() < 1e-6);
+        assert_eq!(&*row.percent.text.get(), "25 %");
+        // From the start again.
+        moves.change(&download(1, 0, None), UNITS);
+        assert!(row.share.get().abs() < 1e-6 && row.percent.text.get().is_empty());
     }
 
     #[test]
