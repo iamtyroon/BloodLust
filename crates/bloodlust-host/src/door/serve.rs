@@ -154,10 +154,11 @@ impl Way {
         if call.length > LONGEST_BODY {
             return Err(LARGE);
         }
-        // A browser asks this without the key, and gives nothing away with it.
+        // A browser asks this without the key, and gives nothing away with it. Nothing comes with it
+        // either: whoever has no key may not fill the memory.
         let open = call.method == "OPTIONS" || (call.method == "GET" && call.path == "/");
         if open {
-            return Ok(());
+            return if call.length == 0 { Ok(()) } else { Err(LARGE) };
         }
         if !same(call.login.as_bytes(), self.login.as_bytes()) {
             return Err(NO_KEY);

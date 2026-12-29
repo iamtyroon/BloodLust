@@ -284,6 +284,23 @@ test "a little of a file from a server that never goes on is fetched anew, in on
     }
 }
 
+test "whoever wants one try only keeps a little of a file as well, and starting over helps" {
+    let w = with_tries(Served { size: 4_000_000, only_start: true }, 1)
+    w.gulp = 100_000
+    w.send(.Offer { value: one_link(X) })
+    w.until_here(1, 100_000)
+    w.send(.Pause { ids: [1] })
+    w.rest()
+    let here = w.shown(1).done
+    assert here > 0 && here < 4_000_000
+    w.send(.Resume { ids: [1] })
+    w.rest()
+    assert w.shown(1).fault is .Some(f) && f.title == no_part_fault().title && w.shown(1).done == here
+    w.send(.Restart { ids: [1] })
+    w.rest()
+    assert w.shown(1).status is .Finished && w.wrong == ""
+}
+
 test "much of a file from a server that never goes on is kept, and starting over helps" {
     for seed in 0..20u64 {
         let w = World.with(seed, Served { size: 40_000_000 })

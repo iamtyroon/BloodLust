@@ -40,7 +40,7 @@ Windows:
 The extension:
 
 - It takes all links of a page also when the site has many cookies, and leaves the downloads of forms
-  and of sites with other letters in their name to the browser.
+  to the browser. Sites that you leave to the browser may have any letters in their name.
 
 ## 1.0.0 (2026-12-28)
 

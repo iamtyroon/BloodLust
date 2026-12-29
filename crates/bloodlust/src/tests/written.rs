@@ -112,6 +112,22 @@ fn what_is_written_is_kept_when_the_program_ends() {
     }
 }
 
+/// 25 MB are 25,000,000 bytes, and 26,214,400 where they are counted in 1024.
+#[test]
+fn a_limit_stays_what_it_is_when_numbers_are_written_in_another_way() {
+    let mut hands = Hands::on("covens", HIGH);
+    hands.write("covens/1/limit", "25 MB/s");
+    hands.enter();
+    let sent = hands.sent();
+    hands.answer(&sent);
+    hands.0.update(|state, tx| {
+        state.change(|settings| settings.look.decimal_units ^= true);
+        state.closed(tx);
+    });
+    let sent = hands.sent();
+    assert!(matches!(&*sent, [Msg::SetSettings(_)]), "{sent:?}");
+}
+
 #[test]
 fn from_one_field_to_the_next_with_the_keyboard() {
     let mut hands = Hands::on("sanctum-network", HIGH);

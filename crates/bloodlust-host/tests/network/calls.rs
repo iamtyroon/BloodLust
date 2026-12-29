@@ -193,7 +193,11 @@ fn a_server_that_stumbles_over_a_zero_knows_parts() {
 fn a_part_that_is_all_of_it_is_the_file() {
     let server = Server::start(|asked, out| {
         let last = if asked.path == "/half" { 2499 } else { 4999 };
-        let length = last + 1;
+        let length = if asked.path == "/more" {
+            6000
+        } else {
+            last + 1
+        };
         out.head(
             "206 Partial Content",
             &format!("Content-Length: {length}\nContent-Range: bytes 0-{last}/5000"),
@@ -205,6 +209,7 @@ fn a_part_that_is_all_of_it_is_the_file() {
     let answer = look(&rig, server.url("/")).unwrap();
     assert_eq!((answer.size, answer.ranges), (Some(5000), false));
     look(&rig, server.url("/half")).unwrap_err();
+    look(&rig, server.url("/more")).unwrap_err();
     let (_, body) = text(&rig, request(server.url("/")), 5000).unwrap();
     assert_ne!(body, "");
     let draw = |rig: &Rig, lane, path| {
@@ -219,8 +224,10 @@ fn a_part_that_is_all_of_it_is_the_file() {
     assert_eq!(rig.end(1), (5000, End::Full));
     rig.close(1);
     rig.holds(1, 1, 0, 5000);
-    draw(&rig, 2, "/half");
-    assert_eq!(rig.trouble(2).1.kind, TroubleKind::Status);
+    for (lane, path) in [(2, "/half"), (3, "/more")] {
+        draw(&rig, lane, path);
+        assert_eq!(rig.trouble(lane).1.kind, TroubleKind::Status);
+    }
 }
 
 /// Each byte comes in time, and all of them together would take most of a minute.

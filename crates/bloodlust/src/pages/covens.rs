@@ -17,7 +17,7 @@ use super::blades;
 use super::nothing::nothing;
 use crate::app::{self, Page, State};
 use crate::dialogs::Ask;
-use crate::figures::{self, clock};
+use crate::figures::{self, Units, clock};
 use crate::list::Filter;
 use crate::{menu, words};
 use texts::{Texts, Wrong};
@@ -166,6 +166,17 @@ impl State {
             self.change_queue(|queue| *queue = new, true);
         }
         self.covens.texts.tidy(&queue, &wrong, units);
+    }
+
+    /// Numbers were written `before` in another way. Read in the new one, a limit that nobody has
+    /// touched would be another limit.
+    pub(crate) fn rewrite_texts(&mut self, before: Units) {
+        let units = self.units();
+        if units != before
+            && let Some(queue) = self.queue().cloned()
+        {
+            self.covens.texts.tidy(&queue, &[], units);
+        }
     }
 
     fn make_queue(&mut self, tx: &mut Tx) {

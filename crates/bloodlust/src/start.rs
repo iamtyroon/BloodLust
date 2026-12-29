@@ -2,7 +2,7 @@
 //! already gets the work.
 
 use std::ffi::OsString;
-use std::io::Write as _;
+use std::io::{ErrorKind, Write as _};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::OnceLock;
@@ -186,13 +186,17 @@ impl Purpose {
     }
 }
 
-/// Says it in the terminal. Whoever has read enough of it, as `head` does, may close its end.
+/// Says it in the terminal. Whoever has read enough of it, as `head` does, may close its end. A
+/// disk that is full may not cut it off without a word.
 pub(crate) fn say(words: &str) -> ExitCode {
-    if !words.is_empty() {
-        system::use_console();
-        let _ = writeln!(std::io::stdout(), "{words}");
+    if words.is_empty() {
+        return ExitCode::SUCCESS;
     }
-    ExitCode::SUCCESS
+    system::use_console();
+    match writeln!(std::io::stdout(), "{words}") {
+        Err(error) if error.kind() != ErrorKind::BrokenPipe => fail(&error.to_string()),
+        _ => ExitCode::SUCCESS,
+    }
 }
 
 #[expect(clippy::print_stderr, reason = "somebody asked in a terminal")]

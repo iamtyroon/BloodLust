@@ -116,7 +116,10 @@ impl Http {
         for _ in 0..=MAX_REDIRECTS {
             let question = question(&net.network, request, part, &first, &to);
             let (mut head, body) = net.exchange(&to, &question).await?;
-            if part == Part::All && head.is_all_of_it() {
+            // One that sends another number of bytes than it says does not know what it sends.
+            let size = head.answer.size;
+            let fits = body.length().is_none_or(|length| Some(length) == size);
+            if part == Part::All && fits && head.is_all_of_it() {
                 // Some servers call it a part all the same, and that says nothing about real ones.
                 head.answer.status = 200;
                 head.answer.ranges = false;

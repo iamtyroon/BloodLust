@@ -345,6 +345,7 @@ impl State {
 
     /// Changes the settings as something is dragged. The core hears of it when that is done.
     pub(crate) fn try_out(&mut self, change: impl FnOnce(&mut Settings), done: bool) {
+        let units = self.units();
         let Some(settings) = &mut self.core.settings else {
             return;
         };
@@ -354,6 +355,7 @@ impl State {
             self.told.say(settings.clone());
             self.send(Msg::SetSettings(settings));
         }
+        self.rewrite_texts(units);
     }
 
     /// Sorts by this, or the other way round when it does already.
@@ -551,8 +553,9 @@ impl State {
             // The answer to what has been changed once more since.
             Event::Settings(settings) if self.told.is_old(&settings) => false,
             Event::Settings(settings) => {
-                let old = self.core.settings.clone();
+                let (old, before) = (self.core.settings.clone(), self.units());
                 self.core.apply(Event::Settings(settings));
+                self.rewrite_texts(before);
                 self.settle(old.as_deref());
                 let pulse = Arc::clone(&self.core.pulse);
                 let units = self.units();

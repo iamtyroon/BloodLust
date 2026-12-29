@@ -95,7 +95,6 @@ test("two forms that are sent at the same time are both known", async () => {
 	start(api, fetch);
 	const urls = ["https://a.org/one.iso", "https://a.org/two.iso"];
 	await Promise.all(urls.map((url) => api.webRequest.onBeforeRequest.fire({ method: "POST", url })));
-	await new Promise((next) => setTimeout(next, 20));
 	for (const finalUrl of urls) await begins(api, { ...FILE, finalUrl });
 	assert.equal(heard.length, 0);
 });

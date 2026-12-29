@@ -61,6 +61,7 @@ export function start(api, fetch = undefined) {
 	/** Hands a download over that the browser has begun. True when BloodLust has it now. */
 	const takeOver = async (item) => {
 		const settings = await load(api);
+		await noted;
 		const { posted = [] } = await api.storage.session.get("posted");
 		const link = item.finalUrl || item.url;
 		const reason = staysFor(item, settings, {

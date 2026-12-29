@@ -13,7 +13,7 @@ impl Hands {
     }
 
     /// Does what the core does with a queue that is saved or removed.
-    fn answer(&mut self, sent: &[Msg]) {
+    pub(super) fn answer(&mut self, sent: &[Msg]) {
         let mut queues = self.queues().to_vec();
         for msg in sent {
             match msg {

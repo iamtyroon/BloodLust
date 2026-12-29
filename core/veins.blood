@@ -314,7 +314,8 @@ priv fn Engine.no_part(mut e: Engine, i: u64) {
     let tries: u32 = if e.list.view(id) is .Some(item) { item.tries + 1 } else { 1 }
     if e.runs[i].plan.lanes() == 0 && tries >= e.settings.downloads.retries {
         e.list.change(id) { mut item => item.no_parts = true }
-        if e.runs[i].plan.here() > LITTLE { return e.fail(i, no_part_fault()) }
+        // Whoever wants one try only gets no second one.
+        if e.runs[i].plan.here() > LITTLE || e.settings.downloads.retries <= 1 { return e.fail(i, no_part_fault()) }
         e.note(id, "The server only sends the file from the beginning. It starts over.")
         e.list.change(id) { mut item =>
             item.view.resumable = .Some(false)

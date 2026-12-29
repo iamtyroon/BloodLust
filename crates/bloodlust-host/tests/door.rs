@@ -276,6 +276,15 @@ fn all_links_of_a_page_fit_through_with_their_cookies() {
 }
 
 #[test]
+fn whoever_has_no_key_leaves_nothing_in_the_memory() {
+    let folder = Folder::new("heavy");
+    let (door, _hears) = door(&folder);
+    let port = browser(&door);
+    assert_eq!(call(port, "GET /", "", "").0, 200);
+    assert_eq!(call(port, "GET /", "", "x").0, 413);
+}
+
+#[test]
 fn a_browser_that_went_mad_is_slowed_down() {
     let folder = Folder::new("rate");
     let (door, _hears) = door(&folder);

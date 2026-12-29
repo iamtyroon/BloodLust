@@ -29,9 +29,9 @@ export function readEndings(text) {
 
 /** Hosts, one after another, also written as whole addresses or with a star. */
 export function readSites(text) {
-	const words = text.toLowerCase().split(/[\s,;]+/);
-	const bare = words.map((word) => word.replace(/^[a-z]+:\/\//, "").replace(/^(\*\.)+/, ""));
-	// Browsers spell letters such as `ü` in their own way, and compare with that.
+	const words = text.split(/[\s,;]+/);
+	const bare = words.map((word) => word.replace(/^[a-z]+:\/\//i, "").replace(/^(\*\.)+/, ""));
+	// Browsers spell letters such as `ü`, and large ones, in their own way, and compare with that.
 	return unique(bare.map((word) => hostOf(`http://${word}`)));
 }
 
