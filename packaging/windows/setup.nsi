@@ -83,13 +83,14 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-only"
   ${EndIf}
 !macroend
 
-; Leaves the error flag set when a program that is there cannot be written to: it runs.
+; Sets $R2 when a program that is there cannot be written to: it runs. The error flag of one file must
+; not count for the next, or that one is never closed and then looks as if it ran.
 !macro TryOpen file
   ${If} ${FileExists} "${file}"
+    ClearErrors
     FileOpen $R1 "${file}" a
-    ; Asking for the flag clears it.
     ${If} ${Errors}
-      SetErrors
+      StrCpy $R2 1
     ${Else}
       FileClose $R1
     ${EndIf}
@@ -124,13 +125,13 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-only"
 !macro WaitUntilClosed
   StrCpy $R0 0
   ${Do}
-    ClearErrors
+    StrCpy $R2 0
     !insertmacro TryOpen "$INSTDIR\bloodlust.exe"
     !insertmacro TryOpen "$INSTDIR\bloodlust-core.exe"
     !insertmacro TryOpen "$INSTDIR\yt-dlp.exe"
     !insertmacro TryOpen "$INSTDIR\ffmpeg.exe"
     !insertmacro TryOpen "$INSTDIR\ffprobe.exe"
-    ${IfNot} ${Errors}
+    ${If} $R2 = 0
       ${Break}
     ${EndIf}
     IntOp $R0 $R0 + 1
