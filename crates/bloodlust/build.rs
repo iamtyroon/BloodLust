@@ -38,7 +38,8 @@ fn resources(icon: &[u8]) -> Option<Vec<u8>> {
     let mut list = head.to_vec();
     // An empty one comes first, and says that this is the format with 32 bits.
     let mut all = resource(0, 0, &[]);
-    for (entry, number) in rest.chunks_exact(ENTRY).zip(1..=count) {
+    let (entries, _) = rest.as_chunks::<ENTRY>();
+    for (entry, number) in entries.iter().zip(1..=count) {
         let (about, place) = entry.split_at_checked(PLACE)?;
         let length = u32::from_le_bytes(about.get(8..)?.try_into().ok()?) as usize;
         let start = u32::from_le_bytes(place.try_into().ok()?) as usize;

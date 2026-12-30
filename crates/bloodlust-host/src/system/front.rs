@@ -4,13 +4,18 @@
 ///
 /// Windows lets no program take the front from the one that a person works with: a window that asks
 /// for it only blinks in the taskbar, and opens behind the browser that has just sent a link. This
-/// leaves the keyboard where it is. On other systems the window manager decides.
+/// leaves the keyboard where it is, and does nothing over a game or a film that fills the screen. On
+/// other systems the window manager decides.
 pub fn to_the_top(title: &'static str) {
     #[cfg(windows)]
     let _ = std::thread::Builder::new()
         .name("front".into())
         .stack_size(256 * 1024)
-        .spawn(move || windows::raise(windows::CLASS, title));
+        .spawn(move || {
+            if !windows::is_screen_taken() {
+                windows::raise(windows::CLASS, title);
+            }
+        });
     #[cfg(not(windows))]
     let _ = title;
 }
@@ -23,6 +28,10 @@ mod windows {
 
     use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::UI::Shell::{
+        QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
+        SHQueryUserNotificationState,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         FindWindowExW, GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOPMOST, IsIconic,
         IsWindowVisible, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
@@ -34,6 +43,20 @@ mod windows {
     const LOOK: Duration = Duration::from_millis(100);
     const TRIES: usize = 30;
     const MOST: usize = 16;
+
+    /// Whether something fills the screen that nobody wants to have covered.
+    #[expect(unsafe_code, reason = "std does not know what is on the screen")]
+    pub(super) fn is_screen_taken() -> bool {
+        let mut state = 0;
+        // SAFETY: `state` is ours.
+        let known = unsafe { SHQueryUserNotificationState(&raw mut state) } >= 0;
+        let taken = [
+            QUNS_BUSY,
+            QUNS_PRESENTATION_MODE,
+            QUNS_RUNNING_D3D_FULL_SCREEN,
+        ];
+        known && taken.contains(&state)
+    }
 
     pub(super) fn raise(class: &str, title: &str) {
         for _ in 0..TRIES {
