@@ -14,8 +14,8 @@ use bloodlust_host::door::{Answer, Door, Knock, Quality};
 use bloodlust_host::system::Folders;
 use bloodlust_host::{Host, Inside};
 use bloodlust_link::protocol::{
-    After, Browser, Event, Header, Hello, HostCall, HostReply, Id, Link, Msg, Notice, NoticeAction,
-    Request, Tone,
+    After, Browser, Event, FoundFile, Header, Hello, HostCall, HostReply, Id, Link, Msg, Notice,
+    NoticeAction, Request, Tone,
 };
 use bloodlust_link::{Core, Death, Output, Voice, find_core};
 use rune::{LocalTime, Waker};
@@ -43,7 +43,7 @@ pub(crate) enum Incoming {
     /// What is in the zip that was asked for under this number, or nothing when nobody can tell.
     Inside(u64, Option<Vec<Inside>>),
     /// The files that a page leads to, in the same way.
-    Found(u64, Option<Vec<String>>),
+    Found(u64, Option<Vec<FoundFile>>),
     /// Everything is done, and the person wanted the program to end then.
     Leave,
 }

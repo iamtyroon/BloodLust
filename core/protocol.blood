@@ -35,7 +35,7 @@ pub enum Msg {
     FindFiles { number: u64, key: u32, deep: bool }
     /// Put the files that were found on the page at the item `key` into the draft. Those of its own
     /// host are asked for with the same login and headers.
-    OfferFound { key: u32, links: Vec<str> }
+    OfferFound { key: u32, files: Vec<FoundFile> }
 
     /// Start or go on, also after a failure.
     Resume { ids: Vec<u64> }
@@ -154,6 +154,15 @@ pub struct Offer {
     pub queue: Option<u64>
     /// Only with `quiet`.
     pub start: Start
+}
+
+/// A file that was found on a page.
+@derive(std.Json, std.Eq, std.Show)
+@std.Json(rename_all: "camelCase")
+pub struct FoundFile {
+    pub url: str
+    /// The page that leads to it, which may be one behind the first.
+    pub page: str
 }
 
 @derive(std.Json, std.Eq, std.Show)

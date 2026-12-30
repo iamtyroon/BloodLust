@@ -234,7 +234,7 @@ priv fn Engine.obey(mut e: Engine, move m: Msg) {
             for c in e.realm.categories { for x in c.extensions { endings.push(x.clone()) } }
             e.ask(.Inside, .FindFiles { number, request, deep, endings })
         }
-        .OfferFound { key, links } => e.offer_found(key, links)
+        .OfferFound { key, files } => e.offer_found(key, files)
         .Resume { ids } => {
             for id in ids { e.resume(id) }
             e.tell_quota()

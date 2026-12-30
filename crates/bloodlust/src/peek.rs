@@ -4,7 +4,7 @@
 use bloodlust_art::widgets::{Button, below, beside, line, spinner};
 use bloodlust_art::{Look, Sign, space, type_};
 use bloodlust_host::Inside;
-use bloodlust_link::protocol::{Draft, DraftItem, FaultKind, Msg};
+use bloodlust_link::protocol::{Draft, DraftItem, FaultKind, FoundFile, Msg};
 use rune::{El, ScrollSpec};
 
 use crate::app::State;
@@ -102,7 +102,7 @@ impl State {
     }
 
     /// They go into the dialog, where a person picks from them.
-    pub(crate) fn found_files(&mut self, number: u64, files: Option<Vec<String>>) {
+    pub(crate) fn found_files(&mut self, number: u64, files: Option<Vec<FoundFile>>) {
         let Some(own) = self.peek.as_mut().filter(|own| own.number == number) else {
             return;
         };
@@ -114,7 +114,7 @@ impl State {
             Some(files) => {
                 let key = own.key;
                 self.peek = None;
-                self.send(Msg::OfferFound { key, links: files });
+                self.send(Msg::OfferFound { key, files });
             }
         }
     }
