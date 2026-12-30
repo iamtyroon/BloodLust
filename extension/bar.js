@@ -65,6 +65,8 @@
 	const closed = new WeakMap();
 	let shown;
 	let hideAt = 0;
+	/** The one that played or was pointed at last. An answer about another one comes too late. */
+	let meant;
 	/** For each video what was asked about it last, and when. */
 	const asked = new WeakMap();
 
@@ -91,6 +93,7 @@
 		const place = placeOf(video);
 		if (shown?.video === video) {
 			if (shown.place === place) {
+				meant = video;
 				hideAt = Date.now() + STAYS;
 				return;
 			}
@@ -100,12 +103,13 @@
 		// What repeats without a sound is a moving picture of the page.
 		const decoration = video.muted && video.loop;
 		if (closed.get(video) === place || !isSeen(video) || decoration || width < SMALLEST.width || height < SMALLEST.height) return;
+		meant = video;
 		const last = asked.get(video);
 		if (last?.place === place && Date.now() < last.at + PAUSE) return;
 		asked.set(video, { place, at: Date.now() });
 		const choices = await ask({ playing: video.currentSrc, page: location.href });
 		// It may have gone on to something else meanwhile.
-		if (!choices?.length || placeOf(video) !== place) return;
+		if (!choices?.length || meant !== video || placeOf(video) !== place) return;
 		drop();
 		shown = { video, place, ...draw(video, choices) };
 		hideAt = Date.now() + STAYS;
