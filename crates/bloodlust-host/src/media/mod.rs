@@ -161,7 +161,9 @@ pub(crate) fn probe(
     let config = SessionFiles::create(request, &network, &proxy.url(), data_dir)?;
 
     match read_page(request, &tools, yt_dlp, &config) {
-        Err(error) if may_be_outdated(&error.detail) && renew(&tools, yt_dlp, &config, data_dir) => {
+        Err(error)
+            if may_be_outdated(&error.detail) && renew(&tools, yt_dlp, &config, data_dir) =>
+        {
             read_page(request, &tools, yt_dlp, &config)
         }
         found => found,
@@ -171,9 +173,17 @@ pub(crate) fn probe(
 /// Sites change, and `yt-dlp` follows. Other faults do not go away with a newer one.
 fn may_be_outdated(fault: &str) -> bool {
     let lower = fault.to_ascii_lowercase();
-    !["sign in", "log in", "login", "private", "drm", "timed out", "unable to connect"]
-        .iter()
-        .any(|words| lower.contains(words))
+    ![
+        "sign in",
+        "log in",
+        "login",
+        "private",
+        "drm",
+        "timed out",
+        "unable to connect",
+    ]
+    .iter()
+    .any(|words| lower.contains(words))
 }
 
 /// Gets a newer `yt-dlp`, at most once a day. Only the one that came with BloodLust: any other

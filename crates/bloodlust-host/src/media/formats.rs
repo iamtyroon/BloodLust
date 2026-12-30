@@ -416,7 +416,10 @@ mod tests {
         let info = parse_info(json, true).unwrap().unwrap();
         let full = info.formats.get(1).unwrap();
         assert_eq!((full.label.as_str(), full.size), ("1080p MP4", Some(5100)));
-        assert!(full.selector.starts_with("bestvideo[width=1080][vcodec^=avc]"));
+        assert!(
+            full.selector
+                .starts_with("bestvideo[width=1080][vcodec^=avc]")
+        );
         assert_eq!(info.formats.get(2).unwrap().label, "606p MP4");
     }
 
@@ -426,7 +429,10 @@ mod tests {
         let info = parse_info(json, true).unwrap().unwrap();
         assert_eq!(info.formats.len(), 1);
         let only = info.formats.first().unwrap();
-        assert_eq!((only.ext.as_str(), only.size, only.audio_only), ("webm", Some(7), false));
+        assert_eq!(
+            (only.ext.as_str(), only.size, only.audio_only),
+            ("webm", Some(7), false)
+        );
         assert_eq!(parse_info(br#"{"title": "A list"}"#, true).unwrap(), None);
     }
 }
