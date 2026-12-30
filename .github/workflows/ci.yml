@@ -22,7 +22,7 @@ jobs:
           export TAG=1
           s tag-ask offer; s tag-video tag-video; s tag-many offer-many; s tag-run tag-run; s tag-done tag-done; s tag-fail tag-fail
           ls -la out
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: pictures
           path: out
