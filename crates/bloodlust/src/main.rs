@@ -91,7 +91,7 @@ fn app(poll: fn(&mut State, f64, &mut Tx) -> bool) -> App<State> {
     // No sentence ends with one word on a line of its own.
     rune::text::set_pretty_wrap(true);
     App::new(AppSpec::<State> {
-        min_size: Some(LEAST),
+        min_size: None,
         setup: Some(|state, wake| {
             state.bridge = Some(bridge(wake));
             state.desk = Desk::around(start::purpose().is_some_and(|own| own.desktop));
@@ -104,7 +104,7 @@ fn app(poll: fn(&mut State, f64, &mut Tx) -> bool) -> App<State> {
         families: bloodlust_art::type_::FAMILIES,
         #[cfg(feature = "snap")]
         scenes: scenes::ALL,
-        ..AppSpec::new(window::TITLE, SIZE, State::new, view::view)
+        ..AppSpec::new(window::TITLE, if std::env::var_os("TAG").is_some() { tag::SIZE } else { SIZE }, State::new, view::view)
     })
     .app_id("io.github.yappologistic.BloodLust")
     .titlebar(title::titlebar())

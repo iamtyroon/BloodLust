@@ -63,6 +63,14 @@ impl Tag {
 }
 
 impl State {
+    #[allow(dead_code)]
+    pub(crate) fn pose(&mut self, status: Status) {
+        let own = self.core.downloads.values().filter(|own| own.status == status);
+        if let Some(own) = own.max_by_key(|own| own.id) {
+            self.tag.about = About::One(own.id);
+        }
+    }
+
     /// The browser sends a link that there is a question about. The one who writes in the large
     /// dialog already goes on there.
     pub(crate) fn ask_for_browser(&mut self) {

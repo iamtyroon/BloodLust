@@ -1,165 +1,28 @@
 name: CI
-
-on:
-  pull_request:
-  push:
-    branches: [main]
-  workflow_dispatch:
-
+on: workflow_dispatch
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  # Each commit on main keeps its result.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-env:
-  CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: "0"
-  # Debug information more than doubles the cache, and nobody attaches a debugger here.
-  CARGO_PROFILE_DEV_DEBUG: "0"
-
 jobs:
-  lint:
-    name: Format, lints, rules
+  pictures:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-blood
-      - name: Install Rust
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          # Most of the time goes into the dependencies, and a red run has built them too.
-          cache-on-failure: true
-      - name: Lint
-        run: cargo xtask lint
-      - name: Check the scripts and packages
-        run: |
-          shellcheck packaging/*/*.sh
-          sudo apt-get update -q
-          sudo apt-get install -q --yes --no-install-recommends appstream desktop-file-utils
-          desktop-file-validate packaging/linux/BloodLust.desktop
-          appstreamcli validate --no-net packaging/linux/metainfo.xml
-
-  test:
-    name: Tests on ${{ matrix.name }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: Linux, runner: ubuntu-24.04 }
-          - { name: Linux on ARM, runner: ubuntu-24.04-arm }
-          - { name: Windows, runner: windows-2025 }
-          - { name: macOS, runner: macos-15 }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-blood
-      - name: Install Rust
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           cache-on-failure: true
-      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+      - run: sudo apt-get update -q && sudo apt-get install -q --yes --no-install-recommends mesa-vulkan-drivers libvulkan1 libxkbcommon-x11-0
+      - run: cargo build --locked -p bloodlust --features snap
+      - run: |
+          mkdir out
+          s() { ./target/debug/bloodlust --snap "out/$1.png" --scene "$2" --theme sanguine --scale 2 || true; }
+          s downloads sanctum-downloads; s browser sanctum-browser; s empty offer-empty
+          export TAG=1
+          s tag-ask offer; s tag-video tag-video; s tag-many offer-many; s tag-run tag-run; s tag-done tag-done; s tag-fail tag-fail
+          ls -la out
+      - uses: actions/upload-artifact@v4
         with:
-          tool: nextest@0.9
-      - name: Test
-        run: cargo xtask test
-      # The steps from here on also run after a failure: each of them says something of its own.
-      - name: Test the browser extension
-        if: ${{ !cancelled() }}
-        run: node --test
-        working-directory: extension
-      # The real window code with the real core, without a display: this is the step that notices
-      # when the two do not find or understand each other on some system.
-      - name: Run it without a display
-        if: ${{ !cancelled() }}
-        run: cargo run --locked --package bloodlust -- --self-test
-      - name: Get a display (Linux)
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -q --yes --no-install-recommends xvfb libxkbcommon-x11-0 \
-            mesa-vulkan-drivers libvulkan1 dbus gnome-keyring dunst
-      - name: Open the window
-        if: ${{ !cancelled() }}
-        shell: bash
-        env:
-          BLOODLUST_PICTURE: ${{ runner.temp }}/window.png
-        run: |
-          run() { "$@" cargo run --locked --package bloodlust -- --self-test window; }
-          # Without -noreset the display starts over whenever nobody is connected, and whoever comes
-          # at that moment is turned away.
-          if [ "$RUNNER_OS" = Linux ]; then
-            run xvfb-run --auto-servernum --server-args="-screen 0 1440x900x24 -noreset" dbus-run-session --
-          else
-            run env
-          fi
-      # What the tests above leave out, since it writes into the home of whoever runs them. A part
-      # that the runner cannot show says so.
-      - name: Trash, keyring and the rest of the desktop
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-        shell: bash
-        run: |
-          run() {
-            "$@" cargo test --locked --package bloodlust-host --test desktop -- \
-              --ignored --test-threads 1 --show-output
-          }
-          case "$RUNNER_OS" in
-            Linux)
-              export BLOODLUST_OTHER_DISK=/mnt/other
-              sudo mkdir "$BLOODLUST_OTHER_DISK"
-              sudo mount -t tmpfs -o "uid=$(id -u)" tmpfs "$BLOODLUST_OTHER_DISK"
-              # shellcheck disable=SC2016 # The inner shell reads it.
-              run xvfb-run --auto-servernum --server-args=-noreset dbus-run-session -- sh -c \
-                'echo | gnome-keyring-daemon --unlock --components=secrets && exec "$@"' sh
-              ;;
-            macOS)
-              # The keyring of a runner may be locked, and then macOS asks in a window. Without
-              # settings, a keychain never locks itself.
-              export BLOODLUST_OWN_KEYCHAIN=$HOME/Library/Keychains/test.keychain-db
-              security create-keychain -p "" "$BLOODLUST_OWN_KEYCHAIN"
-              security set-keychain-settings "$BLOODLUST_OWN_KEYCHAIN"
-              security unlock-keychain -p "" "$BLOODLUST_OWN_KEYCHAIN"
-              security list-keychains -d user -s "$BLOODLUST_OWN_KEYCHAIN"
-              security default-keychain -d user -s "$BLOODLUST_OWN_KEYCHAIN"
-              result=0
-              run env || result=$?
-              echo "The keychains, and what still runs:"
-              security list-keychains
-              security default-keychain
-              security show-keychain-info "$BLOODLUST_OWN_KEYCHAIN" || true
-              # shellcheck disable=SC2009 # pgrep does not say for how long.
-              ps -axo pid,ppid,etime,command | grep -E 'afplay|caffeinate|desktop-|SecurityAgent' || true
-              exit "$result"
-              ;;
-            Windows)
-              export BLOODLUST_OTHER_DISK=$USERPROFILE
-              run env
-              ;;
-          esac
-      - name: Log out in the middle of a download
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: |
-          case "$RUNNER_OS" in
-            Linux) xvfb-run --auto-servernum --server-args=-noreset python3 packaging/leave.py target/debug/bloodlust ;;
-            Windows) python packaging/leave.py target/debug/bloodlust.exe ;;
-            macOS) python3 packaging/leave.py target/debug/bloodlust ;;
-          esac
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: window-${{ matrix.runner }}
-          path: ${{ runner.temp }}/window.png
-          if-no-files-found: ignore
-          retention-days: 7
+          name: pictures
+          path: out

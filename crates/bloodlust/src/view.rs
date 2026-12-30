@@ -16,6 +16,9 @@ use crate::{dialogs, figures, menu, pages, toasts};
 const STILL: i64 = 200;
 
 pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
+    if std::env::var_os("TAG").is_some() {
+        return crate::tag::view(state, cx);
+    }
     let zoom = zoom(state);
     cx.zoom(zoom);
     let around = around(cx);

@@ -220,6 +220,15 @@ pub(crate) const ALL: &[Scene] = &[
     ("covens-many", covens::many),
     ("covens-remove", covens::remove),
     ("covens-after", covens::after),
+    ("tag-run", |state| { hunt(state); state.pose(Status::Running); }),
+    ("tag-done", |state| { hunt(state); state.pose(Status::Finished); }),
+    ("tag-fail", |state| { hunt(state); state.pose(Status::Failed); }),
+    ("tag-video", |state| {
+        hunt(state);
+        let mut one = link(0, "the-castle-of-otranto-a-very-long-lecture-about-it.mp4", 6);
+        one.variants = vec!["1080p".to_owned(), "720p".to_owned(), "480p".to_owned()];
+        state.apply(Event::Draft(Some(draft(vec![one]))));
+    }),
     ("offer-empty", |state| {
         hunt(state);
         state.apply(Event::Draft(Some(draft(Vec::new()))));
