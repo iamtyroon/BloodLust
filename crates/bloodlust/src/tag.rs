@@ -248,10 +248,10 @@ fn question(state: &State, look: &Look, draft: &Draft) -> El {
                 .child(known(state, look, only))
                 .children(quality(look, only))
                 .children(peek::is_zip(only).then(|| {
-                    let url = only.url.clone();
+                    let key = only.key;
                     Button::quiet(look, "tag/peek", "See inside").on_press(
                         move |state: &mut State| {
-                            state.peek(&url);
+                            state.peek(key);
                             state.tag.close();
                             window::show();
                         },

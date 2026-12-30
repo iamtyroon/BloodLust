@@ -47,7 +47,7 @@ impl Peek {
 
 /// Whether the name is that of a zip. Many files are one and have another ending, but there nobody
 /// wants to see it.
-fn is_zip(item: &DraftItem) -> bool {
+pub(crate) fn is_zip(item: &DraftItem) -> bool {
     has_ending(item, "zip")
 }
 
@@ -64,7 +64,7 @@ fn is_page(item: &DraftItem) -> bool {
 
 impl State {
     /// Looks into the zip behind this link of the draft.
-    fn peek(&mut self, key: u32) {
+    pub(crate) fn peek(&mut self, key: u32) {
         let number = self.ask_behind(key);
         self.send(Msg::LookInside { number, key });
     }
