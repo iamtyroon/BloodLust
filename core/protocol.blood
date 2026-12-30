@@ -27,6 +27,12 @@ pub enum Msg {
     /// Add what is chosen in the draft, and close it.
     AcceptDraft { start: Start }
     CloseDraft
+    /// List the files in the zip that the item `key` of the draft leads to. The window hears the
+    /// answer from the host, under this number.
+    LookInside { number: u64, key: u32 }
+    /// Find the files that the page at the item `key` leads to, answered in the same way. With `deep`
+    /// also those of the pages that it leads to at its own site.
+    FindFiles { number: u64, key: u32, deep: bool }
 
     /// Start or go on, also after a failure.
     Resume { ids: Vec<u64> }

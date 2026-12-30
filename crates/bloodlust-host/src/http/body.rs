@@ -13,7 +13,6 @@ use tokio::time::{Instant, timeout_at};
 
 use super::head::{Head, Packing};
 use super::pool::Pooled;
-use super::wire::Wire;
 use crate::lock;
 use crate::trouble::{Result, network, trouble};
 
@@ -50,8 +49,9 @@ pub(crate) enum Chunk {
 pub(crate) struct Body {
     /// Goes back to the pool when the body has ended well and the server `keeps` it.
     wire: Option<Pooled>,
-    /// Where the server hears what we want, when that is another one. It stops when that one is gone.
-    _talk: Option<Wire>,
+    /// Has the connection where the server hears what we want, when that is another one. The server
+    /// stops when it is gone.
+    ending: Option<Ending>,
     keeps: bool,
     framing: Framing,
     /// Bytes that were read ahead, from `at` on.
@@ -59,6 +59,9 @@ pub(crate) struct Body {
     at: usize,
     unpack: Option<Unpack>,
 }
+
+/// Hears whether the server has sent all of it.
+pub(crate) type Ending = Pin<Box<dyn Future<Output = io::Result<()>> + Send>>;
 
 struct Unpack {
     decoder: Decoder<Feed>,
@@ -74,7 +77,7 @@ impl Body {
         };
         let mut body = Self {
             wire: Some(wire),
-            _talk: None,
+            ending: None,
             keeps: head.keeps,
             framing: head.framing,
             ahead,
@@ -94,11 +97,11 @@ impl Body {
     }
 
     /// The bytes of a file that come over a connection of their own, `length` of them where that is
-    /// known.
-    pub(crate) fn of_file(wire: Pooled, talk: Wire, length: Option<u64>) -> Self {
+    /// known. Where it is not, only the `ending` tells whether all of them came.
+    pub(crate) fn of_file(wire: Pooled, ending: Ending, length: Option<u64>) -> Self {
         Self {
             wire: Some(wire),
-            _talk: Some(talk),
+            ending: Some(ending),
             framing: match length {
                 Some(0) => Framing::Done,
                 Some(length) => Framing::Length(length),
@@ -111,7 +114,7 @@ impl Body {
     pub(crate) fn nothing() -> Self {
         Self {
             wire: None,
-            _talk: None,
+            ending: None,
             keeps: false,
             framing: Framing::Done,
             ahead: Vec::new(),
@@ -201,6 +204,9 @@ impl Body {
                         read => read?,
                     };
                     if read == 0 {
+                        if let Some(ending) = &mut self.ending {
+                            ready!(ending.as_mut().poll(cx))?;
+                        }
                         self.end(false);
                     }
                     return Poll::Ready(Ok(read));

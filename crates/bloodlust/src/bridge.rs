@@ -14,15 +14,15 @@ use bloodlust_host::door::{Answer, Door, Knock, Quality};
 use bloodlust_host::system::Folders;
 use bloodlust_host::{Host, Inside};
 use bloodlust_link::protocol::{
-    After, Browser, Event, Hello, HostCall, HostReply, Id, Link, Msg, Notice, NoticeAction,
+    After, Browser, Event, Header, Hello, HostCall, HostReply, Id, Link, Msg, Notice, NoticeAction,
     Request, Tone,
 };
 use bloodlust_link::{Core, Death, Output, Voice, find_core};
 use rune::{LocalTime, Waker};
 
+use crate::desk::is_file_with;
 use crate::figures;
 use crate::keyring::Keyring;
-use crate::peek::request_of;
 
 /// What the window hears.
 #[expect(
@@ -40,6 +40,10 @@ pub(crate) enum Incoming {
     Asked(Id),
     /// The answer to that call is there.
     Answered(Id),
+    /// What is in the zip that was asked for under this number, or nothing when nobody can tell.
+    Inside(u64, Option<Vec<Inside>>),
+    /// The files that a page leads to, in the same way.
+    Found(u64, Option<Vec<String>>),
     /// Everything is done, and the person wanted the program to end then.
     Leave,
 }
@@ -175,30 +179,6 @@ impl Bridge {
         });
     }
 
-    /// See [`Host::look_inside`].
-    pub(crate) fn look_inside(
-        &self,
-        request: Request,
-        reply: impl FnOnce(Option<Vec<Inside>>) + Send + 'static,
-    ) {
-        if let Some(host) = self.host() {
-            host.look_inside(request, reply);
-        }
-    }
-
-    /// See [`Host::find_files`].
-    pub(crate) fn find_files(
-        &self,
-        request: Request,
-        deep: bool,
-        is_file: impl Fn(&str) -> bool + Send + Sync + 'static,
-        reply: impl FnOnce(Option<Vec<String>>) + Send + 'static,
-    ) {
-        if let Some(host) = self.host() {
-            host.find_files(request, deep, is_file, reply);
-        }
-    }
-
     fn host(&self) -> Option<Arc<Host>> {
         match self {
             Self::Live(live) => live.host.borrow().upgrade(),
@@ -284,6 +264,25 @@ impl Live {
                 if let HostCall::Leave { after: After::Quit } = call {
                     answer(HostReply::Done);
                     inbox.put(Incoming::Leave);
+                } else if let HostCall::LookInside { number, request } = call {
+                    let inbox = Arc::clone(&inbox);
+                    host.look_inside(request, move |files| {
+                        inbox.put(Incoming::Inside(number, files));
+                    });
+                    answer(HostReply::Done);
+                } else if let HostCall::FindFiles {
+                    number,
+                    request,
+                    deep,
+                    endings,
+                } = call
+                {
+                    let inbox = Arc::clone(&inbox);
+                    let is_file = move |link: &str| is_file_with(link, &endings);
+                    host.find_files(request, deep, is_file, move |files| {
+                        inbox.put(Incoming::Found(number, files));
+                    });
+                    answer(HostReply::Done);
                 } else if Keyring::is_for(&call) {
                     host.call(call, watched(&inbox, id, answer));
                 } else {
@@ -405,6 +404,19 @@ fn replaces(new: &Event, old: &Event) -> bool {
 
 fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
     what.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What the browser would send along for this link.
+fn request_of(link: Link) -> Request {
+    let is_agent = |own: &Header| own.name.eq_ignore_ascii_case("user-agent");
+    let (agent, headers): (Vec<Header>, Vec<Header>) = link.headers.into_iter().partition(is_agent);
+    Request {
+        url: link.url,
+        headers,
+        user_agent: agent.into_iter().next().unwrap_or_default().value,
+        referrer: link.page,
+        ..Request::default()
+    }
 }
 
 #[cfg(test)]

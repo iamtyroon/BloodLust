@@ -15,13 +15,17 @@ pub struct Inside {
 /// The end of a zip, with the longest comment that it can have, and the mark for large ones.
 const TAIL: u64 = 22 + 65_535 + 20;
 const MOST_BYTES: u64 = 16 * 1024 * 1024;
-const MOST_FILES: usize = 20_000;
 
 const END: &[u8] = b"PK\x05\x06";
 const END_OF_LARGE: &[u8] = b"PK\x06\x06";
 const WAY_TO_LARGE: &[u8] = b"PK\x06\x07";
 const ENTRY: &[u8] = b"PK\x01\x02";
+const SIGNATURE: &[u8] = b"PK\x05\x05";
 const HEAD: usize = 46;
+/// The bit that says so of a name.
+const UTF8: u64 = 0x0800;
+/// The upper half of code page 437, which names are in without that bit.
+const OLD: &str = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u{a0}";
 
 /// The files in the zip at this address.
 pub(crate) async fn list(http: &Http, request: &Request, size: u64) -> Result<Vec<Inside>> {
@@ -49,7 +53,7 @@ pub(crate) async fn list(http: &Http, request: &Request, size: u64) -> Result<Ve
     } else {
         Some(part(http, request, at, end).await?)
     };
-    Ok(entries(&bytes.ok_or_else(odd)?))
+    entries(&bytes.ok_or_else(odd)?).ok_or_else(odd)
 }
 
 fn odd() -> bloodlust_link::protocol::Trouble {
@@ -61,13 +65,19 @@ async fn part(http: &Http, request: &Request, from: u64, until: u64) -> Result<V
         return Ok(Vec::new());
     }
     let mut reply = http.ask(request, Part::From(from, Some(until))).await?;
-    let fits = reply.span.is_some_and(|span| span.from == from);
+    let fits = reply
+        .span
+        .is_some_and(|span| (span.from, span.until) == (from, until));
     if reply.answer.status != 206 || !fits {
         return Err(trouble(TroubleKind::Unable, "the server gives no parts"));
     }
     reply.can_be_read()?;
-    let limit = usize::try_from(until - from).unwrap_or(usize::MAX);
-    reply.body.read_all(limit, http.patience()).await
+    let length = usize::try_from(until - from).unwrap_or(usize::MAX);
+    let bytes = reply.body.read_all(length, http.patience()).await?;
+    if bytes.len() < length {
+        return Err(trouble(TroubleKind::Cut, "less than it said"));
+    }
+    Ok(bytes)
 }
 
 enum Place {
@@ -77,9 +87,15 @@ enum Place {
     Large(u64),
 }
 
-/// Reads the end of a zip.
+/// Reads the end of a zip. Its comment may have the same mark in it, but only the right one is
+/// followed by a comment that ends with the file.
 fn place(tail: &[u8]) -> Option<Place> {
-    let end = tail.windows(4).rposition(|own| own == END)?;
+    let is_end = |at: &usize| {
+        let own = tail.get(*at..).unwrap_or_default();
+        let comment = number(own, 20, 2).and_then(|length| usize::try_from(length).ok());
+        own.starts_with(END) && comment.is_some_and(|length| own.len() == 22 + length)
+    };
+    let end = (0..tail.len()).rev().find(is_end)?;
     let own = tail.get(end..)?;
     let (length, at) = (number(own, 12, 4)?, number(own, 16, 4)?);
     let way = end.checked_sub(20).and_then(|from| tail.get(from..end));
@@ -89,19 +105,19 @@ fn place(tail: &[u8]) -> Option<Place> {
     }
 }
 
-/// The files that a list names, without the folders. What is damaged ends it.
-fn entries(mut list: &[u8]) -> Vec<Inside> {
+/// The files that a list names, without the folders. Nothing when it is damaged: half of a list
+/// would look like all of it.
+fn entries(mut list: &[u8]) -> Option<Vec<Inside>> {
     let mut all = Vec::new();
-    while all.len() < MOST_FILES && list.starts_with(ENTRY) {
-        let Some((own, rest)) = entry(list) else {
-            break;
-        };
+    // Behind them may be a signature, which nobody writes any more.
+    while !list.is_empty() && !list.starts_with(SIGNATURE) {
+        let (own, rest) = list.starts_with(ENTRY).then(|| entry(list)).flatten()?;
         if !own.name.ends_with('/') {
             all.push(own);
         }
         list = rest;
     }
-    all
+    Some(all)
 }
 
 fn entry(list: &[u8]) -> Option<(Inside, &[u8])> {
@@ -109,12 +125,28 @@ fn entry(list: &[u8]) -> Option<(Inside, &[u8])> {
     let name_end = HEAD + length(28)?;
     let more_end = name_end + length(30)?;
     let end = more_end + length(32)?;
-    let name = String::from_utf8_lossy(list.get(HEAD..name_end)?).into_owned();
+    let name = name_of(list.get(HEAD..name_end)?, number(list, 8, 2)? & UTF8 != 0);
     let mut size = number(list, 24, 4)?;
     if size == u64::from(u32::MAX) {
         size = large_size(list.get(name_end..more_end)?).unwrap_or(size);
     }
     Some((Inside { name, size }, list.get(end..)?))
+}
+
+/// Many programs write UTF-8 and do not say so. A name in the old way is hardly ever UTF-8 by chance.
+fn name_of(bytes: &[u8], is_new: bool) -> String {
+    match str::from_utf8(bytes) {
+        Ok(name) => name.to_owned(),
+        Err(_) if is_new => String::from_utf8_lossy(bytes).into_owned(),
+        Err(_) => bytes.iter().map(|byte| old_letter(*byte)).collect(),
+    }
+}
+
+fn old_letter(byte: u8) -> char {
+    let upper = byte.checked_sub(128).map(usize::from);
+    upper
+        .and_then(|at| OLD.chars().nth(at))
+        .unwrap_or(char::from(byte))
 }
 
 /// The size of a file of more than 4 GB, which stands first in a field of its own.
@@ -168,10 +200,19 @@ mod tests {
             size,
         };
         let wanted = [of("a/b.txt", 12), of("film.mkv", 5 << 32)];
-        assert_eq!(entries(&list), wanted);
-        // Half of the last one says nothing.
-        assert_eq!(entries(list.get(..list.len() - 1).unwrap()).len(), 1);
-        assert_eq!(entries(b"").len(), 0);
+        assert_eq!(entries(&list).as_deref(), Some(&wanted[..]));
+        // Half of it is not told as if it were all.
+        assert_eq!(entries(list.get(..list.len() - 1).unwrap()), None);
+        assert_eq!(entries(b""), Some(Vec::new()));
+    }
+
+    #[test]
+    fn names_are_read_as_they_were_written() {
+        assert_eq!(OLD.chars().count(), 128);
+        assert_eq!(name_of("café".as_bytes(), true), "café");
+        assert_eq!(name_of("café".as_bytes(), false), "café");
+        assert_eq!(name_of(b"caf\x82", false), "café");
+        assert_eq!(name_of(b"caf\x82", true), "caf\u{fffd}");
     }
 
     #[test]
@@ -179,7 +220,9 @@ mod tests {
         let mut end = b"xxPK\x05\x06\0\0\0\0\x01\0\x01\0".to_vec();
         end.extend(50_u32.to_le_bytes());
         end.extend(70_u32.to_le_bytes());
-        end.extend([3, 0, b'h', b'i', b'!']);
+        // The mark stands in the comment once more.
+        end.extend([6, 0]);
+        end.extend(b"hiPK\x05\x06");
         assert!(matches!(place(&end), Some(Place::Here(70, 50))));
         let mut large = b"PK\x06\x07\0\0\0\0".to_vec();
         large.extend((6_u64 << 32).to_le_bytes());

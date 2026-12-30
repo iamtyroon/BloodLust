@@ -26,6 +26,8 @@ pub fn read_msg(line: str) -> Option<Msg> {
             start: read_start(n)?,
         })
         "acceptDraft" => .AcceptDraft(read_start(n)?)
+        "findFiles" => .FindFiles { number: whole_at(n, "number")?, key: whole_at(n, "key")?.to_u32(), deep: bool_at(n, "deep")? }
+        "lookInside" => .LookInside { number: whole_at(n, "number")?, key: whole_at(n, "key")?.to_u32() }
         "resume" => .Resume(ids_at(n)?)
         "pause" => .Pause(ids_at(n)?)
         "restart" => .Restart(ids_at(n)?)

@@ -52,6 +52,8 @@ pub(crate) fn call(call: HostCall) -> Result<HostReply> {
         | HostCall::ProbeMedia { .. }
         | HostCall::Text { .. }
         | HostCall::Bytes { .. }
+        | HostCall::LookInside { .. }
+        | HostCall::FindFiles { .. }
         | HostCall::Keep { .. }
         | HostCall::Recall { .. } => Err(trouble(TroubleKind::Unable, "that is for the host")),
     }

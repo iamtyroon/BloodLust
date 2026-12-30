@@ -360,6 +360,14 @@ priv fn Engine.draft_request(e: Engine, d: DraftState, i: u64) -> Request {
     e.request(c.item.url, c.found.link.headers, c.found.link.page, user, password)
 }
 
+/// What is behind an item of the draft is asked for as the item itself: with the same login and the
+/// same headers.
+pub fn Engine.request_behind(e: Engine, key: u32) -> Option<Request> {
+    let .Some(d) = e.draft else { return .None }
+    let i = d.items.find_index({ c => c.item.key == key })?
+    .Some(e.draft_request(d, i))
+}
+
 /// The login that was in the link, or the one for all of them.
 priv fn Candidate.login(c: Candidate, d: DraftState) -> (str, str) {
     if c.late { return (c.found.address.user.clone(), c.found.address.password.clone()) }

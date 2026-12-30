@@ -283,21 +283,10 @@ fn start_with_system(on: bool) {
 
 /// The links in a copied text, when it is nothing but links to files. An address that somebody
 /// copies to send it to a friend is none of our business.
-pub(crate) fn files_in<'a>(text: &'a str, categories: &[Category]) -> Vec<&'a str> {
-    let known = |ending: &str| {
-        let endings = categories.iter().flat_map(|own| &own.extensions);
-        endings
-            .into_iter()
-            .any(|own| own.eq_ignore_ascii_case(ending))
-    };
+fn files_in<'a>(text: &'a str, categories: &[Category]) -> Vec<&'a str> {
     let is_file = |link: &str| {
-        let path = link.split(['?', '#']).next().unwrap_or_default();
-        let name = path
-            .splitn(4, '/')
-            .nth(3)
-            .and_then(|path| path.rsplit('/').next());
-        let ending = name.and_then(|name| name.rsplit_once('.'));
-        ending.is_some_and(|(_, ending)| known(ending))
+        let endings = categories.iter().flat_map(|own| &own.extensions);
+        is_file_with(link, endings)
     };
     let words: Vec<&str> = text.split_whitespace().collect();
     if words.iter().all(|word| is_link(word) && is_file(word)) {
@@ -305,6 +294,21 @@ pub(crate) fn files_in<'a>(text: &'a str, categories: &[Category]) -> Vec<&'a st
     } else {
         Vec::new()
     }
+}
+
+/// Whether an address ends like a file of these kinds.
+pub(crate) fn is_file_with<'a>(link: &str, endings: impl IntoIterator<Item = &'a String>) -> bool {
+    let path = link.split(['?', '#']).next().unwrap_or_default();
+    let name = path
+        .splitn(4, '/')
+        .nth(3)
+        .and_then(|path| path.rsplit('/').next());
+    let ending = name.and_then(|name| name.rsplit_once('.'));
+    ending.is_some_and(|(_, ending)| {
+        endings
+            .into_iter()
+            .any(|own| own.eq_ignore_ascii_case(ending))
+    })
 }
 
 #[cfg(test)]

@@ -107,5 +107,6 @@ fn the_files_of_a_page_are_found_and_those_of_the_pages_behind_it() {
     let urls = |all: &[&str]| Some(all.iter().map(|own| server.url(own)).collect());
     assert_eq!(find("/", false), urls(&["/one.zip"]));
     assert_eq!(find("/", true), urls(&["/one.zip", "/two.zip"]));
-    assert_eq!(find("/gone", false), urls(&[]));
+    assert_eq!(find("/far", false), urls(&["/three.zip"]));
+    assert_eq!(find("/gone", false), None);
 }

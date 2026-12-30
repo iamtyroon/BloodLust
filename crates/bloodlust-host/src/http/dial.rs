@@ -216,11 +216,12 @@ async fn tunnel(
     let failed = |error: io::Error| network(&error);
     stream.write_all(ask.as_bytes()).await.map_err(failed)?;
     stream.flush().await.map_err(failed)?;
-    // The server stays silent until it is spoken to, so nothing is read here but the answer.
+    // Some servers speak first, and what they say may come together with the answer of the proxy. So
+    // not one byte is read behind the empty line.
     let mut head = [0; 8192];
     let mut length = 0;
     loop {
-        let room = head.get_mut(length..).unwrap_or_default();
+        let room = head.get_mut(length..=length).unwrap_or_default();
         let read = stream.read(room).await.map_err(failed)?;
         length += read;
         let text = head.get(..length).unwrap_or_default();

@@ -50,6 +50,8 @@
 {"update":{"state":"available","version":"1.1.0","notes":"- Faster","page":"https://example.org/releases/1.1.0","problem":""}}
 {"host":{"id":9,"call":{"look":{"request":{"url":"https://example.org/a%20b.zip","headers":[{"name":"Cookie","value":"a=1; b=\"2\""}],"userAgent":"BloodLust/1.0","referrer":"https://example.org/","user":"","password":"","sameAs":"\"5e1-a\""}}}}}
 {"host":{"id":9,"call":{"text":{"request":{"url":"https://example.org/a%20b.zip","headers":[{"name":"Cookie","value":"a=1; b=\"2\""}],"userAgent":"BloodLust/1.0","referrer":"https://example.org/","user":"","password":"","sameAs":"\"5e1-a\""},"limit":4194304}}}}
+{"host":{"id":9,"call":{"lookInside":{"number":4,"request":{"url":"https://example.org/a%20b.zip","headers":[{"name":"Cookie","value":"a=1; b=\"2\""}],"userAgent":"BloodLust/1.0","referrer":"https://example.org/","user":"","password":"","sameAs":"\"5e1-a\""}}}}}
+{"host":{"id":9,"call":{"findFiles":{"number":5,"request":{"url":"https://example.org/a%20b.zip","headers":[{"name":"Cookie","value":"a=1; b=\"2\""}],"userAgent":"BloodLust/1.0","referrer":"https://example.org/","user":"","password":"","sameAs":"\"5e1-a\""},"deep":true,"endings":["iso","zip"]}}}}
 {"host":{"id":9,"call":{"bytes":{"request":{"url":"https://example.org/a%20b.zip","headers":[{"name":"Cookie","value":"a=1; b=\"2\""}],"userAgent":"BloodLust/1.0","referrer":"https://example.org/","user":"","password":"","sameAs":"\"5e1-a\""},"limit":16}}}}
 {"host":{"id":9,"call":{"space":{"folder":"/home/ana/Downloads"}}}}
 {"host":{"id":9,"call":{"trash":{"path":"C:\\in\\a.zip","length":1048576}}}}

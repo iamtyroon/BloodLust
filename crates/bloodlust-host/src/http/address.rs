@@ -63,12 +63,11 @@ impl Address {
     }
 
     /// The path as FTP wants it: from the folder that one begins in, and nothing in it escaped.
-    pub(crate) fn path(&self) -> String {
+    /// Old servers have names that are no UTF-8, so these are bytes.
+    pub(crate) fn path(&self) -> Vec<u8> {
         let path = self.url.path();
         let path = path.strip_prefix('/').unwrap_or(path);
-        rune_url::percent_decode_str(path)
-            .decode_utf8_lossy()
-            .into_owned()
+        rune_url::percent_decode_str(path).collect()
     }
 
     /// Without the brackets of IPv6.
@@ -275,8 +274,8 @@ mod tests {
         assert_eq!(from.join("../d").unwrap().as_str(), "https://example.org/d");
         assert_eq!(from.join("//example.net/e").unwrap().host(), "example.net");
         assert!(from.join("ftp://example.org/f").is_err());
-        let ftp = Address::parse("ftp://example.org/pub/a%20b;1").unwrap();
-        assert_eq!((ftp.port(), &*ftp.path()), (21, "pub/a b;1"));
+        let ftp = Address::parse("ftp://example.org/pub/a%20%FC;1").unwrap();
+        assert_eq!((ftp.port(), &*ftp.path()), (21, &b"pub/a \xfc;1"[..]));
         assert_eq!(ftp.at_port(5000).port(), 5000);
         // Two slashes further on begin no host.
         for (path, right) in [

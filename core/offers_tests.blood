@@ -223,3 +223,20 @@ test "a stream is one by what is in it, whatever its server calls it" {
         assert d.kind is .Stream && d.status is .Finished && d.name == "The crypt.ts" && w.wrong == ""
     }
 }
+
+test "what is behind a link is asked for with the login and the headers of its download" {
+    let w = World.with(2, Served { size: 1_000 })
+    w.send(.Offer { value: Offer { quiet: false, ..from_browser("https://me:word@a.org/x.bin#files", "") } })
+    w.rest()
+    if w.window.draft is .Some(d) {
+        let key = d.items[0].key
+        w.send(.LookInside { number: 7, key })
+        w.send(.FindFiles { number: 9, key, deep: false })
+    }
+    w.send(.LookInside { number: 8, key: 99 })
+    w.rest()
+    assert w.peeks.len() == 2 && w.peeks[0] == w.peeks[1] && w.wrong == ""
+    let r = w.peeks[0].clone()
+    assert r.url == X && r.user == "me" && r.password == "word" && r.referrer == "https://a.org/"
+    assert r.headers.any { h => h.name == "Cookie" && h.value == COOKIE }
+}

@@ -241,7 +241,7 @@ pub(crate) const ALL: &[Scene] = &[
             name: format!("chapters/{night:02} The night in the gallery.txt"),
             size: night * 9000,
         });
-        state.peek = Some(Peek::into_zip(&one.url, files.collect()));
+        state.peek = Some(Peek::into_zip(one.key, files.collect()));
         state.apply(Event::Draft(Some(draft(vec![one]))));
     }),
     ("offer-page", |state| {

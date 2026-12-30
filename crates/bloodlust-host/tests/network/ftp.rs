@@ -1,15 +1,17 @@
 //! Files over FTP, from a small server that does what it is told.
 
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use bloodlust_link::protocol::{End, HostCall, HostReply, Request, VeinReport};
+use bloodlust_link::protocol::{
+    End, HostCall, HostReply, Network, Proxy, ProxyMode, Request, TroubleKind, VeinReport,
+};
 
 use crate::content;
-use crate::rig::{Rig, Wish};
+use crate::rig::{Rig, Wish, network};
 
 const SEED: u64 = 7;
 const SIZE: u64 = 300_000;
@@ -19,6 +21,12 @@ enum Kind {
     Good,
     /// It knows neither parts nor sizes, and only the old way to open a connection.
     Old,
+    /// The same, and it stops in the middle and says so.
+    Cut,
+    /// It knows parts, but no sizes.
+    Unsized,
+    /// It sends files only as text.
+    Text,
 }
 
 struct Server {
@@ -68,8 +76,12 @@ fn talk(kind: Kind, wire: TcpStream, heard: &Mutex<Vec<String>>) -> Option<()> {
             }
             "PASS" if user == "me" && rest != "word" => say("530 No")?,
             "PASS" => say("230 Come in")?,
+            "TYPE" if kind == Kind::Text => say("504 Only text")?,
             "TYPE" => say("200 Good")?,
-            "SIZE" | "MDTM" | "REST" | "EPSV" if kind == Kind::Old => say("502 What?")?,
+            "SIZE" if kind == Kind::Unsized => say("502 What?")?,
+            "SIZE" | "MDTM" | "REST" | "EPSV" if matches!(kind, Kind::Old | Kind::Cut) => {
+                say("502 What?")?;
+            }
             "SIZE" if is_there => say(&format!("213 {SIZE}"))?,
             "MDTM" if is_there => say("213 20240229120000")?,
             "EPSV" | "PASV" => {
@@ -91,10 +103,14 @@ fn talk(kind: Kind, wire: TcpStream, heard: &Mutex<Vec<String>>) -> Option<()> {
             "RETR" if is_there => {
                 say("150 Here it comes")?;
                 let (mut pipe, _) = data.take()?.accept().ok()?;
+                let (until, bye) = match kind {
+                    Kind::Cut => (SIZE / 2, "426 The disk is gone"),
+                    _ => (SIZE, "226 Done"),
+                };
                 // Whoever wants only a part hangs up.
-                let _ = pipe.write_all(&content(SEED, from, SIZE));
+                let _ = pipe.write_all(&content(SEED, from, until));
                 drop(pipe);
-                say("226 Done")?;
+                say(bye)?;
             }
             _ => say("550 There is no such thing")?,
         }
@@ -128,6 +144,16 @@ fn a_look_at_a_file_says_what_http_would_say() {
     assert_eq!(refused(server.url("pub/nothing")), Some(404));
     let wrong = format!("ftp://me:guess@127.0.0.1:{}/pub/a%20file.bin", server.port);
     assert_eq!(refused(wrong), Some(401));
+    let HostReply::Answer(answer) =
+        look(&rig, Server::start(Kind::Unsized).url("pub/a%20file.bin"))
+    else {
+        panic!("no answer");
+    };
+    assert_eq!((answer.size, answer.ranges), (None, false));
+    assert_eq!(
+        refused(Server::start(Kind::Text).url("pub/a%20file.bin")),
+        None
+    );
     // A line break in a path is no command.
     assert_eq!(refused(server.url("a%0D%0ADELE%20b")), None);
     assert!(!server.heard("DELE b"));
@@ -168,4 +194,68 @@ fn a_file_comes_in_parts_or_in_one_go() {
         drop(rig.host.take());
         assert!(fs::read(path).unwrap() == content(SEED, 0, SIZE));
     }
+}
+
+#[test]
+fn a_file_of_unknown_size_is_whole_only_when_the_server_says_so() {
+    let (server, mut rig) = (Server::start(Kind::Cut), Rig::new());
+    rig.open(1, None);
+    let wish = Wish {
+        whole: true,
+        ..Wish::new(server.url("pub/a%20file.bin"))
+    };
+    rig.draw(1, 1, wish);
+    let (at, trouble) = rig.trouble(1);
+    assert_eq!((at, trouble.kind), (SIZE / 2, TroubleKind::Cut));
+}
+
+/// A proxy whose answer comes together with the first words of the server behind it.
+fn proxy() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        for (count, wire) in listener.incoming().map_while(Result::ok).enumerate() {
+            thread::spawn(move || lead_on(wire, count == 0));
+        }
+    });
+    port
+}
+
+fn lead_on(mut near: TcpStream, speaks_first: bool) -> io::Result<()> {
+    let mut asked = Vec::new();
+    while !asked.ends_with(b"\r\n\r\n") {
+        let mut byte = [0];
+        near.read_exact(&mut byte)?;
+        asked.extend(byte);
+    }
+    let asked = String::from_utf8_lossy(&asked).into_owned();
+    let mut far = TcpStream::connect(asked.split(' ').nth(1).unwrap_or_default())?;
+    let mut answer = b"HTTP/1.1 200 OK\r\n\r\n".to_vec();
+    if speaks_first {
+        let mut words = [0; 1024];
+        let count = far.read(&mut words)?;
+        answer.extend(&words[..count]);
+    }
+    near.write_all(&answer)?;
+    let (mut from, mut to) = (near.try_clone()?, far.try_clone()?);
+    thread::spawn(move || io::copy(&mut from, &mut to));
+    io::copy(&mut far, &mut near)?;
+    near.shutdown(std::net::Shutdown::Both)
+}
+
+#[test]
+fn the_first_words_of_a_server_come_through_a_proxy() {
+    let server = Server::start(Kind::Good);
+    let rig = Rig::with(Network {
+        proxy: Proxy {
+            mode: ProxyMode::Manual,
+            address: format!("http://127.0.0.1:{}", proxy()),
+            ..Proxy::default()
+        },
+        ..network()
+    });
+    let HostReply::Answer(answer) = look(&rig, server.url("pub/a%20file.bin")) else {
+        panic!("no answer");
+    };
+    assert_eq!(answer.size, Some(SIZE));
 }

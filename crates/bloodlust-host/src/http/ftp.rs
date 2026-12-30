@@ -1,6 +1,7 @@
 //! FTP, told as if it were HTTP: a question for a part of a file has an answer with a status, a size
 //! and a body. So downloads go on from where they were here, too, and in several parts.
 
+use std::io::{self, ErrorKind};
 use std::time::{Duration, UNIX_EPOCH};
 
 use bloodlust_link::protocol::{Answer, Request, TroubleKind};
@@ -32,7 +33,7 @@ struct Talk {
 pub(super) async fn ask(net: &Net, request: &Request, part: Part, to: &Address) -> Result<Reply> {
     let path = to.path();
     // A line break would begin a command of its own.
-    if path.contains(['\r', '\n', '\0']) {
+    if path.iter().any(|byte| b"\r\n\0".contains(byte)) {
         return Err(trouble(TroubleKind::Address, "a path with a line break"));
     }
     let wire = dial::tunnel_raw(to, &net.proxies, &net.trust).await?;
@@ -62,10 +63,14 @@ pub(super) async fn ask(net: &Net, request: &Request, part: Part, to: &Address) 
     if code != 230 {
         return refused(answer, code);
     }
-    talk.say("TYPE I").await?;
-    let (code, size) = talk.say(&format!("SIZE {path}")).await?;
+    // Another type changes the ends of lines, and with them the file.
+    if talk.say("TYPE I").await?.0 != 200 {
+        let why = "the server sends files only as text";
+        return Err(trouble(TroubleKind::Unable, why));
+    }
+    let (code, size) = talk.say_of("SIZE", &path).await?;
     answer.size = (code == 213).then(|| size.trim().parse().ok()).flatten();
-    let (code, date) = talk.say(&format!("MDTM {path}")).await?;
+    let (code, date) = talk.say_of("MDTM", &path).await?;
     if code == 213 {
         answer.modified = date_of(date.trim()).unwrap_or_default();
     }
@@ -74,9 +79,12 @@ pub(super) async fn ask(net: &Net, request: &Request, part: Part, to: &Address) 
         Part::All => (0, None),
         Part::From(from, until) => (from, until),
     };
-    // It is also how one hears whether the server knows parts.
-    let knows = part != Part::All && talk.say(&format!("REST {from}")).await?.0 == 350;
-    let code = talk.say(&format!("RETR {path}")).await?.0;
+    // It is also how one hears whether the server knows parts. Without a size nobody could tell where
+    // the last one ends, so then there are none.
+    let knows = part != Part::All
+        && answer.size.is_some()
+        && talk.say(&format!("REST {from}")).await?.0 == 350;
+    let code = talk.say_of("RETR", &path).await?.0;
     if !matches!(code, 125 | 150) {
         return refused(answer, code);
     }
@@ -99,7 +107,11 @@ pub(super) async fn ask(net: &Net, request: &Request, part: Part, to: &Address) 
         answer,
         span,
         packing: Packing::None,
-        body: Body::of_file(Pooled::new(dialled, to, &net.pool), talk.wire, length),
+        body: Body::of_file(
+            Pooled::new(dialled, to, &net.pool),
+            Box::pin(talk.bye()),
+            length,
+        ),
     })
 }
 
@@ -144,9 +156,27 @@ impl Talk {
     }
 
     async fn say(&mut self, command: &str) -> Result<(u16, String)> {
-        let line = format!("{command}\r\n");
+        self.send(format!("{command}\r\n").as_bytes()).await
+    }
+
+    async fn say_of(&mut self, command: &str, path: &[u8]) -> Result<(u16, String)> {
+        self.send(&[command.as_bytes(), b" ", path, b"\r\n"].concat())
+            .await
+    }
+
+    /// Hears whether all of the file was sent.
+    async fn bye(mut self) -> io::Result<()> {
+        let cut = |why: String| io::Error::new(ErrorKind::ConnectionAborted, why);
+        match self.hear().await {
+            Ok((226 | 250, _)) => Ok(()),
+            Ok((code, words)) => Err(cut(format!("{code} {words}"))),
+            Err(trouble) => Err(cut(trouble.detail)),
+        }
+    }
+
+    async fn send(&mut self, line: &[u8]) -> Result<(u16, String)> {
         let send = async {
-            self.wire.write_all(line.as_bytes()).await?;
+            self.wire.write_all(line).await?;
             self.wire.flush().await
         };
         let sent = timeout(self.patience, send).await;

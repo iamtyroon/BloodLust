@@ -121,6 +121,8 @@ pub enum Ask {
     DraftLook { key: u32, turn: u32 }
     DraftList { key: u32, turn: u32 }
     DraftSpace { folder: str }
+    /// The window has it already.
+    Inside
     Update
     Trash { path: str }
     Keep
@@ -136,6 +138,7 @@ pub fn Engine.answered(mut e: Engine, id: u64, move reply: HostReply) {
         .Secret { name } => e.recalled(name, if reply is .Secret { secret } { secret.clone() } else { "" })
         .DraftLook { key, turn } | .DraftList { key, turn } => e.draft_answered(key, turn, move reply)
         .DraftSpace { folder } => e.draft_space(folder, move reply)
+        .Inside => {}
         .Update => e.update_answered(move reply)
         .Trash { path } => e.trashed(path, move reply)
         .Keep => if reply is .Failed(_) {

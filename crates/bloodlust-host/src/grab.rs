@@ -2,10 +2,10 @@
 
 use std::collections::HashSet;
 
-use bloodlust_link::protocol::Request;
+use bloodlust_link::protocol::{Request, TroubleKind};
 
 use crate::http::{Address, Http, Part};
-use crate::trouble::Result;
+use crate::trouble::{Result, trouble};
 
 /// Nobody's server is walked through as a whole.
 const MOST_PAGES: usize = 60;
@@ -32,8 +32,7 @@ pub(crate) async fn find(
         };
         let read = read(http, &own).await;
         let links = match read {
-            Ok(Some((from, text))) => links(&from, &text),
-            Ok(None) => Vec::new(),
+            Ok((from, text)) => links(&from, &text),
             // One that is gone keeps nobody from the others.
             Err(_) if at > 0 => Vec::new(),
             Err(trouble) => return Err(trouble),
@@ -57,17 +56,17 @@ pub(crate) async fn find(
     Ok(files)
 }
 
-/// The text of a page and where it was found, or nothing when it is none.
-async fn read(http: &Http, request: &Request) -> Result<Option<(Address, String)>> {
+/// The text of a page and where it was found.
+async fn read(http: &Http, request: &Request) -> Result<(Address, String)> {
     let mut reply = http.ask(request, Part::All).await?;
     let is_page = reply.answer.media.to_ascii_lowercase().contains("html");
     if reply.answer.status != 200 || !is_page {
-        return Ok(None);
+        return Err(trouble(TroubleKind::Unable, "this is no page"));
     }
     reply.can_be_read()?;
     let bytes = reply.body.read_all(MOST_BYTES, http.patience()).await?;
     let from = Address::parse(&reply.answer.url)?;
-    Ok(Some((from, String::from_utf8_lossy(&bytes).into_owned())))
+    Ok((from, String::from_utf8_lossy(&bytes).into_owned()))
 }
 
 /// Without what is only for the browser.
