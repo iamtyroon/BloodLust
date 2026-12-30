@@ -223,12 +223,14 @@ impl Live {
         // there first, and nothing is reported before there was work.
         let voice: Arc<OnceLock<Voice>> = Arc::default();
         let reports = Arc::clone(&voice);
-        let host = Arc::new(Host::start(&folders.data, move |report| {
-            if let Some(voice) = reports.get() {
-                voice.send(Msg::Vein(report));
-            }
-        })
-        .map_err(|error| format!("The network could not be set up: {error}."))?);
+        let host = Arc::new(
+            Host::start(&folders.data, move |report| {
+                if let Some(voice) = reports.get() {
+                    voice.send(Msg::Vein(report));
+                }
+            })
+            .map_err(|error| format!("The network could not be set up: {error}."))?,
+        );
         self.host.replace(Arc::downgrade(&host));
         let inbox = Arc::clone(&self.inbox);
         let answers = Arc::clone(&voice);

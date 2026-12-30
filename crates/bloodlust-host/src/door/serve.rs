@@ -215,9 +215,8 @@ impl Way {
             ("GET", "/queues") if !self.browser => return json(&self.ask(Knock::Queues).await?),
             ("POST", "/qualities") if self.browser => {
                 let link: Link = parse(&call.body)?;
-                let list: Vec<Quality> = self
-                    .ask(|answer| Knock::Qualities { link, answer })
-                    .await?;
+                let list: Vec<Quality> =
+                    self.ask(|answer| Knock::Qualities { link, answer }).await?;
                 return json(&list);
             }
             ("POST", "/offer") => {
