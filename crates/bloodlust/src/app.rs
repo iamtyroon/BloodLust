@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use bloodlust_art::{Around, Hand, Look};
 use bloodlust_host::door::Knock;
 use bloodlust_link::State as Core;
-use bloodlust_link::protocol::{Download, Event, Id, Msg, Pulse, Settings};
+use bloodlust_link::protocol::{Download, Event, Id, Msg, Omen, Pulse, Settings};
 use rune::{QuitReason, QuitResponse, TextEdit, Tx};
 
 use crate::args;
@@ -489,6 +489,7 @@ impl State {
         let ids: Vec<Id> = changed.iter().map(|download| download.id).collect();
         let ends = ends(&self.core.downloads, &changed);
         self.moves.forget(&gone);
+        self.leaves(&gone);
         // Two microseconds for ten thousand of them.
         let before = self.list.shown().to_vec();
         self.list.remove(&gone);
@@ -535,6 +536,11 @@ impl State {
                 let quiet = self.core.detail.as_ref().is_some_and(same);
                 self.core.apply(Event::Detail(detail));
                 !quiet
+            }
+            Event::Omen(Omen::Finished { id, name }) => {
+                let file = self.finished_after_all(id, &name);
+                self.tell_origins(file.into_iter().collect());
+                false
             }
             Event::Downloads { changed, gone } => {
                 // Menus and questions stay about what they were opened for.

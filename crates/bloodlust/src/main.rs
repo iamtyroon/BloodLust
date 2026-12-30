@@ -120,8 +120,10 @@ fn app(poll: fn(&mut State, f64, &mut Tx) -> bool) -> App<State> {
     // this returns, and the windows are hidden by then.
     .on_quit(|state, _| {
         window::leave();
-        state.desk = Desk::default();
+        state.desk.tray = None;
         drop(state.bridge.take());
+        state.desk.finish();
+        state.desk = Desk::default();
     })
 }
 

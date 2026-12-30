@@ -2,8 +2,10 @@
 //! copied, the start with the system, and a computer that stays awake.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use bloodlust_host::awake::Awake;
 use bloodlust_host::{notify, sound, system};
@@ -17,6 +19,9 @@ use crate::sounds;
 use crate::tray::Sign;
 use crate::window;
 
+/// How long the end of the program waits for a virus scanner.
+const PATIENCE: Duration = Duration::from_secs(3);
+
 #[derive(Default)]
 pub(crate) struct Desk {
     pub(crate) tray: Option<Sign>,
@@ -26,6 +31,11 @@ pub(crate) struct Desk {
     /// Whether there is a desktop at all. On some systems it may only be touched while the loop of
     /// a real window runs, so nothing here does anything without it.
     there: bool,
+    /// Those that tell the system where a file is from.
+    marking: Vec<JoinHandle<()>>,
+    /// Taken from the list while they ran. The file of one that was almost there stays, and gets
+    /// its name later.
+    left: HashMap<Id, Arc<Download>>,
 }
 
 impl Desk {
@@ -35,6 +45,15 @@ impl Desk {
             there,
             ..Self::default()
         }
+    }
+
+    /// Waits for what must not be cut off, but not for long.
+    pub(crate) fn finish(&mut self) {
+        let end = Instant::now() + PATIENCE;
+        while Instant::now() < end && self.marking.iter().any(|own| !own.is_finished()) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        self.marking.clear();
     }
 }
 
@@ -123,11 +142,16 @@ impl State {
     }
 
     /// Says what came to an end, where a person who looks elsewhere notices it.
-    pub(crate) fn announce(&self, ends: &Ends) {
+    pub(crate) fn announce(&mut self, ends: &Ends) {
+        let found = ends.finished.iter();
+        let files = found
+            .filter_map(|id| self.core.downloads.get(id))
+            .map(|one| (Path::new(&one.folder).join(&one.name), one.url.clone()))
+            .collect();
+        self.tell_origins(files);
         let Some(settings) = self.core.settings.as_ref().filter(|_| self.desk.there) else {
             return;
         };
-        self.tell_origins(&ends.finished);
         let (system, sounds) = (&settings.system, settings.look.sounds);
         if sounds && !ends.finished.is_empty() {
             play(sounds::bell);
@@ -150,19 +174,38 @@ impl State {
     }
 
     /// Lets the system know that these files are from the network.
-    fn tell_origins(&self, ids: &[Id]) {
-        let found = ids.iter().filter_map(|id| self.core.downloads.get(id));
-        let files: Vec<_> = found
-            .map(|one| (Path::new(&one.folder).join(&one.name), one.url.clone()))
-            .collect();
-        if !files.is_empty() {
-            // A virus scanner may take its time.
-            std::thread::spawn(move || {
-                for (file, url) in files {
-                    system::came_from(&file, &url);
-                }
-            });
+    pub(crate) fn tell_origins(&mut self, files: Vec<(PathBuf, String)>) {
+        if files.is_empty() || !self.desk.there {
+            return;
         }
+        self.desk.marking.retain(|own| !own.is_finished());
+        // A virus scanner may take its time.
+        self.desk.marking.push(std::thread::spawn(move || {
+            for (file, url) in files {
+                system::came_from(&file, &url);
+            }
+        }));
+    }
+
+    /// Keeps in mind those that are taken from the list while they run.
+    pub(crate) fn leaves(&mut self, gone: &[Id]) {
+        let runs = |own: &&Arc<Download>| {
+            matches!(
+                own.status,
+                Status::Preparing | Status::Running | Status::Finishing
+            )
+        };
+        let found = gone.iter().filter_map(|id| self.core.downloads.get(id));
+        let left = found.filter(runs).map(|own| (own.id, Arc::clone(own)));
+        self.desk.left.extend(left);
+    }
+
+    /// The file of one that is not in the list any more, and where it is from. The others are
+    /// announced when their state changes.
+    pub(crate) fn finished_after_all(&mut self, id: Id, name: &str) -> Option<(PathBuf, String)> {
+        let own = self.desk.left.remove(&id)?;
+        let is_back = self.core.downloads.contains_key(&id);
+        (!is_back).then(|| (Path::new(&own.folder).join(name), own.url.clone()))
     }
 
     /// The words of a message, and the name under which a click on it comes back.
@@ -330,6 +373,28 @@ mod tests {
             failed: vec![3],
         };
         assert_eq!(ends(&before, &changed), wanted);
+    }
+
+    #[test]
+    fn a_file_that_finishes_after_its_removal_is_not_forgotten() {
+        let mut state = State::new();
+        let own = |id, status| Download {
+            folder: "saved".to_owned(),
+            url: format!("https://example.org/{id}"),
+            ..of(id, status)
+        };
+        let changed = vec![own(1, Status::Finishing), own(2, Status::Paused)];
+        let gone = Vec::new();
+        state.apply(Event::Downloads { changed, gone });
+        let (changed, gone) = (Vec::new(), vec![1, 2]);
+        state.apply(Event::Downloads { changed, gone });
+        let wanted = (
+            Path::new("saved").join("a.zip"),
+            "https://example.org/1".to_owned(),
+        );
+        assert_eq!(state.finished_after_all(1, "a.zip"), Some(wanted));
+        assert_eq!(state.finished_after_all(1, "a.zip"), None);
+        assert_eq!(state.finished_after_all(2, "b.zip"), None);
     }
 
     #[test]
