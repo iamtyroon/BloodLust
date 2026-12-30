@@ -223,13 +223,13 @@ pub fn Engine.run_answered(mut e: Engine, number: u64, move reply: HostReply) {
             _ => {}
         }
         .Probe => match move reply {
-            .Media(info) => e.probed_media(i, move info)
-            .Done => {
+            .Media(info) => if !(info.formats.is_empty() && e.keeps_apart(i)) { e.probed_media(i, move info) }
+            .Done => if !e.keeps_apart(i) {
                 let id = e.runs[i].id
                 e.list.edit(id, Dirt { save: true }) { mut item => item.page_ok = true }
                 e.fail(i, page_fault())
             }
-            .Failed(trouble) => e.look_failed(i, trouble)
+            .Failed(trouble) => if !e.keeps_apart(i) { e.look_failed(i, trouble) }
             _ => {}
         }
         .Space => e.spaced(i, if reply is .Space { free } { .Some(free) } else { .None })
@@ -253,11 +253,7 @@ priv fn Engine.looked(mut e: Engine, i: u64, a: Answer) {
     let .Some(item) = e.list.view(id) else { return }
     if e.runs[i].plan.here() > 0 && !(belongs(item, a) && a.ranges) { return e.fail(i, changed_fault()) }
     if is_page(a, item.view.url) && !item.page_ok {
-        e.runs[i].phase = .Probe
-        let request = e.request_for(item)
-        request.same_as = ""
-        e.ask(.Run { number: e.runs[i].number }, .ProbeMedia { request })
-        return
+        return e.probe(i, item)
     }
     e.settle(id, a)
     let .Some(item) = e.list.view(id) else { return }
@@ -270,20 +266,31 @@ priv fn Engine.looked(mut e: Engine, i: u64, a: Answer) {
     e.claim(i)
 }
 
-/// A quiet-added web page turned out to be supported by `yt-dlp`.
+/// Asks what `yt-dlp` can make of it.
+pub fn Engine.probe(mut e: Engine, i: u64, item: Item) {
+    e.runs[i].phase = .Probe
+    let request = e.request_for(item)
+    request.same_as = ""
+    e.ask(.Run { number: e.runs[i].number }, .ProbeMedia { request })
+}
+
+/// A quiet-added web page turned out to be supported by `yt-dlp`, or a stream that keeps its sound apart.
 priv fn Engine.probed_media(mut e: Engine, i: u64, move info: MediaInfo) {
     let id = e.runs[i].id
     if info.formats.is_empty() {
         e.list.edit(id, Dirt { save: true }) { mut item => item.page_ok = true }
         return e.fail(i, page_fault())
     }
-    let f = info.formats[0].clone()
+    let .Some(asked) = e.list.view(id) else { return }
+    let f = info.formats[quality_at([x.label.clone() for x in info.formats], asked.wanted) ?? 0].clone()
     let size = f.size
     let base = if info.title.is_empty() { "video" } else { info.title }
     let raw = if f.ext.is_empty() { base } else { "$base.${f.ext}" }
     let spec = MediaSpec { selector: f.selector.clone(), ext: f.ext.clone(), audio_only: f.audio_only }
     let .Some(item) = e.list.view(id) else { return }
     let name = if item.named { item.view.name.clone() } else { clean_name(raw) }
+    // The ending of a stream was a guess.
+    if ending_of(name) == "ts" && !f.ext.is_empty() { name = "${name[0..ending_at(name)]}.${f.ext}" }
     let category = item.view.category
     let folder = item.view.folder.clone()
     if !item.placed {
@@ -292,10 +299,13 @@ priv fn Engine.probed_media(mut e: Engine, i: u64, move info: MediaInfo) {
     }
     if name != item.view.name || folder != item.view.folder { name = e.free_name(folder, name, id) }
     let (now, one_case) = (e.now.ms, e.list.one_case)
+    e.runs[i].stream = .None
     e.list.change(id) { mut item =>
         item.named = true
         item.placed = true
         item.goes_to(folder, name, one_case)
+        item.view.kind = .File
+        item.stream = .None
         item.view.category = category
         item.view.size = size
         item.view.resumable = .Some(true)

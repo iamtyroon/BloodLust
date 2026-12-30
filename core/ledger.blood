@@ -94,6 +94,8 @@ pub struct Item {
     pub stream: Option<Joined> = .None
     /// Present when this download is fetched via `yt-dlp` + `ffmpeg`.
     pub media: Option<MediaSpec> = .None
+    /// The quality that was picked in the browser, until it is known which ones there are. Not saved.
+    pub wanted: str = ""
     /// The unfinished file, or empty before it was made. It keeps its name when the download gets
     /// another one.
     pub part: str = ""

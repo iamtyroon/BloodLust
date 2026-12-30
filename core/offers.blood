@@ -646,6 +646,7 @@ priv fn Engine.take_in(mut e: Engine, d: DraftState, i: u64, how: Duplicates, st
         same_as: if answer is .Some(a) { validator(a) } else { "" }
         stream
         media
+        wanted: c.wanted.clone()
         named: known || c.named || is_stream || is_media
         given: !c.found.link.name.trim().is_empty()
         placed: known || is_stream || is_media || d.folder is .Some(_) || d.category is .Some(_)
