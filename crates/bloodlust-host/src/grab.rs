@@ -1,8 +1,9 @@
 //! Finds the files that a page leads to, and those of the pages behind it at the same site.
 
 use std::collections::HashSet;
+use std::mem;
 
-use bloodlust_link::protocol::{Request, TroubleKind};
+use bloodlust_link::protocol::{FoundFile, Request, TroubleKind};
 
 use crate::http::{Address, Http, Part, is_harmless};
 use crate::trouble::{Result, trouble};
@@ -10,10 +11,14 @@ use crate::trouble::{Result, trouble};
 /// Nobody's server is walked through as a whole.
 const MOST_PAGES: usize = 60;
 const MOST_FILES: usize = 2000;
+const MOST_LINKS: usize = 20_000;
+/// Of one page, and of all addresses together.
 const MOST_BYTES: usize = 4 * 1024 * 1024;
 
 /// In these a tag is only text.
 const WORDS: [&str; 4] = ["script", "style", "textarea", "title"];
+/// The end of `&#1114111;`, with a few zeros that nobody needs.
+const LONGEST: usize = 16;
 /// The names of the marks that HTML itself needs.
 const MARKS: [(&str, char); 5] = [
     ("amp", '&'),
@@ -30,39 +35,65 @@ pub(crate) async fn find(
     request: &Request,
     deep: bool,
     is_file: impl Fn(&str) -> bool,
-) -> Result<Vec<String>> {
+) -> Result<Vec<FoundFile>> {
     let (home, text) = read(http, request, |_| true).await?;
-    let (mut files, mut pages) = (Vec::new(), Vec::new());
-    let mut seen = HashSet::from([plain(&Address::parse(&request.url)?), plain(&home)]);
-    let mut sort = |from: &Address, text: &str, pages: Option<&mut Vec<Address>>| {
-        let mut others = Vec::new();
-        for link in links(from, text) {
-            let address = plain(&link);
-            if !seen.insert(address.clone()) {
-                continue;
-            }
-            if !is_file(&address) {
-                others.push(link);
-            } else if files.len() < MOST_FILES {
-                files.push(address);
-            }
-        }
-        if let Some(pages) = pages {
-            others.retain(|link| link.origin() == home.origin());
-            others.truncate(MOST_PAGES);
-            *pages = others;
-        }
+    let mut search = Search {
+        is_file,
+        seen: HashSet::from([plain(&Address::parse(&request.url)?), plain(&home)]),
+        kept: 0,
+        files: Vec::new(),
+        pages: Vec::new(),
     };
-    sort(&home, &text, deep.then_some(&mut pages));
-    for page in pages {
+    search.read(&home, &text, deep.then_some(&home));
+    for page in mem::take(&mut search.pages) {
         let own = request_for(&page, request)?;
         let within = |next: &Address| next.origin() == home.origin();
         // One that is gone keeps nobody from the others.
         if let Ok((from, text)) = read(http, &own, within).await {
-            sort(&from, &text, None);
+            search.read(&from, &text, None);
         }
     }
-    Ok(files)
+    Ok(search.files)
+}
+
+struct Search<F> {
+    is_file: F,
+    /// Every address once, and the length of all of them.
+    seen: HashSet<String>,
+    kept: usize,
+    files: Vec<FoundFile>,
+    /// Those that are still to be read.
+    pages: Vec<Address>,
+}
+
+impl<F: Fn(&str) -> bool> Search<F> {
+    /// Keeps the files that a page leads to, and the other pages at the site of `home`.
+    fn read(&mut self, from: &Address, text: &str, home: Option<&Address>) {
+        let (base, values) = links(from, text);
+        for value in values {
+            // A long base makes a long address of every short link.
+            if self.kept > MOST_BYTES || self.files.len() == MOST_FILES {
+                return;
+            }
+            let Ok(link) = base.join(&value) else {
+                continue;
+            };
+            let url = plain(&link);
+            if self.seen.contains(&url) {
+                continue;
+            }
+            self.kept += url.len();
+            self.seen.insert(url.clone());
+            if (self.is_file)(&url) {
+                let page = plain(from);
+                self.files.push(FoundFile { url, page });
+            } else if home.is_some_and(|home| home.origin() == link.origin())
+                && self.pages.len() < MOST_PAGES
+            {
+                self.pages.push(link);
+            }
+        }
+    }
 }
 
 /// Asks for a page behind the first one. That one may have led to another host, which gets nothing
@@ -103,8 +134,9 @@ fn plain(address: &Address) -> String {
     whole.split('#').next().unwrap_or(whole).to_owned()
 }
 
-/// All that the tags of `text` lead to with `href` and `src`.
-fn links(from: &Address, text: &str) -> Vec<Address> {
+/// What the tags of `text` lead to with `href` and `src`, as it is written there, and the address
+/// that it goes on from.
+fn links(from: &Address, text: &str) -> (Address, Vec<String>) {
     let (mut base, mut all) = (None, Vec::new());
     let mut rest = text;
     while let Some((_, next)) = rest.split_once('<') {
@@ -126,7 +158,7 @@ fn links(from: &Address, text: &str) -> Vec<Address> {
                 if base.is_none() && is("href") {
                     base = from.join(&decoded(value)).ok();
                 }
-            } else if is("href") || is("src") {
+            } else if (is("href") || is("src")) && all.len() < MOST_LINKS {
                 all.push(decoded(value));
             }
         }
@@ -135,16 +167,21 @@ fn links(from: &Address, text: &str) -> Vec<Address> {
             rest = behind(rest, tag);
         }
     }
-    let base = base.as_ref().unwrap_or(from);
-    all.iter().filter_map(|link| base.join(link).ok()).collect()
+    (base.unwrap_or_else(|| from.clone()), all)
 }
 
 /// What comes after the text of such a tag.
 fn behind<'a>(text: &'a str, tag: &str) -> &'a str {
     let end = format!("</{tag}");
-    let mut places = text.as_bytes().windows(end.len());
-    let at = places.position(|own| own.eq_ignore_ascii_case(end.as_bytes()));
-    at.and_then(|at| text.get(at + end.len()..))
+    let bytes = text.as_bytes();
+    let is_end = |at: usize, own: &[u8]| {
+        let next = bytes.get(at + end.len()).copied();
+        // `</scripts>` is not the end of a script.
+        own.eq_ignore_ascii_case(end.as_bytes()) && next.is_none_or(|c| ends_name(c.into()))
+    };
+    let mut places = bytes.windows(end.len()).enumerate();
+    let at = places.find(|(at, own)| is_end(*at, own));
+    at.and_then(|(at, own)| text.get(at + own.len()..))
         .unwrap_or_default()
 }
 
@@ -180,8 +217,10 @@ fn decoded(value: &str) -> String {
     let mut rest = value;
     while let Some((before, after)) = rest.split_once('&') {
         all.push_str(before);
-        let found = after.split_once(';');
-        let letter = found.and_then(|(name, after)| Some((letter_of(name)?, after)));
+        // Only a few letters may be one, so nobody looks for its end behind them.
+        let end = after.bytes().take(LONGEST).position(|own| own == b';');
+        let found = end.and_then(|end| after.split_at_checked(end));
+        let letter = found.and_then(|(name, after)| Some((letter_of(name)?, after.get(1..)?)));
         let (letter, after) = letter.unwrap_or(('&', after));
         all.push(letter);
         rest = after;
@@ -207,7 +246,9 @@ mod tests {
 
     fn found(page: &str) -> Vec<String> {
         let from = Address::parse("https://a.org/b/page.html").unwrap();
-        links(&from, page).iter().map(plain).collect()
+        let (base, all) = links(&from, page);
+        let links = all.iter().filter_map(|link| base.join(link).ok());
+        links.map(|link| plain(&link)).collect()
     }
 
     #[test]
@@ -228,7 +269,7 @@ mod tests {
     #[test]
     fn what_only_looks_like_a_link_is_none() {
         let page = r#"<!-- <a href="old.zip"> --><!--><a href="1.zip">
-            <script>x = '<a href="no.zip">'</SCRIPT ><title><a href="no.zip"></title>
+            <script>x = '</scripts><a href="no.zip">'</SCRIPT ><title><a href="no.zip"></title>
             <a href="2.zip"> href="no.zip" <a href="cut.zip"#;
         assert_eq!(
             found(page),
@@ -240,5 +281,25 @@ mod tests {
     fn links_are_read_from_the_base_that_the_page_names() {
         let page = r#"<base target=x><base href="/files/"><base href="/no/"><a href="a.zip">"#;
         assert_eq!(found(page), ["https://a.org/files/a.zip"]);
+    }
+
+    #[test]
+    fn a_page_cannot_take_all_time_or_memory() {
+        let many = "&".repeat(MOST_BYTES);
+        assert_eq!(decoded(&many), many);
+        let from = Address::parse("https://a.org/").unwrap();
+        let base = "b".repeat(4096);
+        let links: Vec<_> = (0..MOST_LINKS).map(|at| format!("<a href={at}>")).collect();
+        let links = links.concat();
+        let mut search = Search {
+            is_file: |_: &str| false,
+            seen: HashSet::new(),
+            kept: 0,
+            files: Vec::new(),
+            pages: Vec::new(),
+        };
+        search.read(&from, &format!("<base href=/{base}/>{links}"), Some(&from));
+        assert!(search.kept < MOST_BYTES + 2 * base.len());
+        assert_eq!(search.pages.len(), MOST_PAGES);
     }
 }

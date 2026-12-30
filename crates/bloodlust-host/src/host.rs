@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bloodlust_link::protocol::{
-    Answer, HostCall, HostReply, Network, Proxy, ProxyMode, Request, TroubleKind, VeinOrder,
-    VeinReport,
+    Answer, FoundFile, HostCall, HostReply, Network, Proxy, ProxyMode, Request, TroubleKind,
+    VeinOrder, VeinReport,
 };
 use tokio::runtime::{Builder, Runtime};
 use tokio::sync::Mutex;
@@ -168,7 +168,7 @@ impl Host {
         request: Request,
         deep: bool,
         is_file: impl Fn(&str) -> bool + Send + Sync + 'static,
-        reply: impl FnOnce(Option<Vec<String>>) + Send + 'static,
+        reply: impl FnOnce(Option<Vec<FoundFile>>) + Send + 'static,
     ) {
         let Some(runtime) = &self.runtime else {
             return;

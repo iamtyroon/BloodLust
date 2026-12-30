@@ -250,15 +250,29 @@ test "the files of a page are asked for as the page was, but only at its own hos
         if typed { w.send(.EditDraft(.Login { user: "me", password: "word" })) }
         w.rest()
         let key = if w.window.draft is .Some(d) { d.items[0].key } else { 0 }
-        w.send(.OfferFound { key, links: [own.clone(), other.clone(), X.clone()] })
+        w.send(.OfferFound { key, files: [FoundFile { url: url.clone(), page: "https://a.org/more" } for url in [own.clone(), other.clone(), X.clone()]] })
         // Its link may be gone by now.
-        w.send(.OfferFound { key: 99, links: ["https://a.org/no.zip"] })
+        w.send(.OfferFound { key: 99, files: [FoundFile { url: "https://a.org/no.zip", page: X.clone() }] })
         w.rest()
         w.send(.AcceptDraft { start: .Later })
         w.rest()
         assert w.window.order.len() == 3 && w.wrong == ""
         let (first, second) = (w.shown(2), w.shown(3))
-        assert first.url == own && first.user == "me" && first.page == X && [h.value.clone() for h in first.headers] == [COOKIE.clone()]
+        assert first.url == own && first.user == "me" && first.page == "https://a.org/more" && [h.value.clone() for h in first.headers] == [COOKIE.clone()]
         assert second.url == other && second.user == "" && second.headers.is_empty()
     }
+}
+
+test "the login of a site is not sent in the open for a file that was found" {
+    let (open, free) = ("http://a.org/one.zip", "http://c.org/two.zip")
+    let w = World.with(2, Served { size: 1_000 })
+    for url in [open.clone(), free.clone()] { w.web.insert(url.clone(), Served { size: 1_000 }) }
+    w.send(.SaveSite { value: Site { id: 0, host: "a.org", connections: 0, limit: 0, user_agent: "", user: "me", password: "word", has_password: true } })
+    w.send(.Offer { value: Offer { quiet: false, ..from_browser(X, "") } })
+    w.rest()
+    let key = if w.window.draft is .Some(d) { d.items[0].key } else { 0 }
+    w.send(.OfferFound { key, files: [FoundFile { url: url.clone(), page: X.clone() } for url in [open.clone(), free.clone()]] })
+    w.rest()
+    assert w.window.draft is .Some(d) && [i.url.clone() for i in d.items] == [X.clone(), free.clone()]
+    assert w.window.notices.any({ n => n.message == "1 file was left out." }) && w.wrong == ""
 }

@@ -6,9 +6,10 @@ use std::time::Duration;
 use std::{io, mem};
 
 use bloodlust_host::Inside;
-use bloodlust_link::protocol::{Header, Request};
+use bloodlust_link::protocol::{Header, Network, Request};
 
-use crate::rig::Rig;
+use crate::calls::certificates;
+use crate::rig::{Rig, network};
 use crate::server::{Out, Server, Then};
 
 const SOON: Duration = Duration::from_secs(20);
@@ -86,15 +87,20 @@ fn page(out: &mut Out<'_>, page: &str) -> io::Result<Then> {
     Ok(Then::Keep)
 }
 
-fn files(request: Request, deep: bool) -> Option<Vec<String>> {
-    let rig = Rig::new();
+/// The files with the pages that they are on.
+fn files(request: Request, deep: bool) -> Option<Vec<(String, String)>> {
+    let rig = Rig::with(Network {
+        trust_all: true,
+        ..network()
+    });
     let (tell, told) = channel();
     let host = rig.host.as_ref().unwrap();
     let is_file = |link: &str| link.contains(".zip");
     host.find_files(request, deep, is_file, move |found| {
         tell.send(found).unwrap();
     });
-    told.recv_timeout(SOON).unwrap()
+    let found = told.recv_timeout(SOON).unwrap()?;
+    Some(found.into_iter().map(|own| (own.url, own.page)).collect())
 }
 
 #[test]
@@ -109,54 +115,63 @@ fn the_files_of_a_page_are_found_and_those_of_the_pages_behind_it() {
         }
     });
     let find = |path, deep| files(request(server.url(path)), deep);
-    let urls = |all: &[&str]| Some(all.iter().map(|own| server.url(own)).collect());
-    assert_eq!(find("/", false), urls(&["/one.zip"]));
-    assert_eq!(find("/", true), urls(&["/one.zip", "/two.zip"]));
-    assert_eq!(find("/far", false), urls(&["/three.zip"]));
+    let urls = |all: &[(&str, &str)]| {
+        let own = |(file, page): &(&str, &str)| (server.url(file), server.url(page));
+        Some(all.iter().map(own).collect())
+    };
+    assert_eq!(find("/", false), urls(&[("/one.zip", "/")]));
+    let both = [("/one.zip", "/"), ("/two.zip", "/more")];
+    assert_eq!(find("/", true), urls(&both));
+    assert_eq!(find("/far", false), urls(&[("/three.zip", "/far")]));
     assert_eq!(find("/gone", false), None);
 }
 
 #[test]
 fn pages_are_only_read_at_the_site_that_the_first_one_leads_to() {
-    let heard = Arc::new(Mutex::new(Vec::new()));
-    let notes = Arc::clone(&heard);
-    let other = Server::start(move |asked, out| {
-        let cookie = asked.header("Cookie").is_some();
-        notes.lock().unwrap().push((asked.path.clone(), cookie));
-        match &*asked.path {
-            "/" => page(out, "<a href=/more>"),
-            _ => page(out, "<a href=two.zip>"),
-        }
-    });
-    // The same server under another name is another host.
-    let away = format!("http://127.0.0.1:{}", other.port());
-    let (near, far) = (other.url("/"), format!("{away}/"));
-    let server = Server::start(move |asked, out| {
-        let to = match &*asked.path {
-            "/near" => &near,
-            "/far" | "/away" => &far,
-            _ => return page(out, "<a href=/away> <a href=one.zip>"),
-        };
-        let head = format!("Location: {to}\nContent-Length: 0");
-        out.head("302 Found", &head)?;
-        Ok(Then::Keep)
-    });
-    let find = |path| {
-        let mut request = request(server.url(path));
-        request.headers.push(Header {
-            name: "Cookie".to_owned(),
-            value: "a=1".to_owned(),
+    for safe in [false, true] {
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let notes = Arc::clone(&heard);
+        let config = safe.then(|| Arc::new(certificates().0));
+        let other = Server::with(config, move |asked, out| {
+            let told = ["Cookie", "Authorization"].map(|name| asked.header(name).is_some());
+            notes.lock().unwrap().push((asked.path.clone(), told));
+            match &*asked.path {
+                "/" => page(out, "<a href=/more>"),
+                _ => page(out, "<a href=two.zip>"),
+            }
         });
-        (files(request, true), mem::take(&mut *heard.lock().unwrap()))
-    };
-    let both = |cookie| vec![("/".to_owned(), cookie), ("/more".to_owned(), cookie)];
-    // Another port of its own host still gets what was given for it.
-    assert_eq!(
-        find("/near"),
-        (Some(vec![other.url("/two.zip")]), both(true))
-    );
-    let two = format!("{away}/two.zip");
-    assert_eq!(find("/far"), (Some(vec![two]), both(false)));
-    // A page behind it leads elsewhere, and nobody goes there.
-    assert_eq!(find("/"), (Some(vec![server.url("/one.zip")]), Vec::new()));
+        // The same server under another name is another host.
+        let away = other.url("").replace("localhost", "127.0.0.1");
+        let (near, far) = (other.url("/"), format!("{away}/"));
+        let server = Server::start(move |asked, out| {
+            let to = match &*asked.path {
+                "/near" => &near,
+                "/far" | "/away" => &far,
+                _ => return page(out, "<a href=/away> <a href=one.zip>"),
+            };
+            let head = format!("Location: {to}\nContent-Length: 0");
+            out.head("302 Found", &head)?;
+            Ok(Then::Keep)
+        });
+        let find = |path| {
+            let mut request = request(server.url(path));
+            request.user = "me".to_owned();
+            request.password = "word".to_owned();
+            request.headers.push(Header {
+                name: "Cookie".to_owned(),
+                value: "a=1".to_owned(),
+            });
+            let found = files(request, true).unwrap();
+            (found, mem::take(&mut *heard.lock().unwrap()))
+        };
+        let both = |told| vec![("/".to_owned(), told), ("/more".to_owned(), told)];
+        // Another port of its own host still gets what was given for it, also when it is HTTPS.
+        let two = (other.url("/two.zip"), other.url("/more"));
+        assert_eq!(find("/near"), (vec![two], both([true; 2])));
+        let two = (format!("{away}/two.zip"), format!("{away}/more"));
+        assert_eq!(find("/far"), (vec![two], both([false; 2])));
+        // A page behind it leads elsewhere, and nobody goes there.
+        let one = (server.url("/one.zip"), server.url("/"));
+        assert_eq!(find("/"), (vec![one], Vec::new()));
+    }
 }

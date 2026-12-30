@@ -325,7 +325,7 @@ fn every_way_to_fail_has_its_name() {
 }
 
 /// A certificate for `localhost` and the one of the authority that made it.
-fn certificates() -> (ServerConfig, String) {
+pub(crate) fn certificates() -> (ServerConfig, String) {
     let mut authority = CertificateParams::new(vec![]).unwrap();
     authority.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
     let key = KeyPair::generate().unwrap();

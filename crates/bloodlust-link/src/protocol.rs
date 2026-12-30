@@ -48,7 +48,7 @@ pub enum Msg {
     /// host are asked for with the same login and headers.
     OfferFound {
         key: u32,
-        links: Vec<String>,
+        files: Vec<FoundFile>,
     },
 
     /// Start or go on, also after a failure.
@@ -194,6 +194,15 @@ pub struct Offer {
     pub queue: Option<Id>,
     /// Only with `quiet`.
     pub start: Start,
+}
+
+/// A file that was found on a page.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundFile {
+    pub url: String,
+    /// The page that leads to it, which may be one behind the first.
+    pub page: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,7 +1,7 @@
 //! What is written in the dialog for new links, and cannot be.
 
 use bloodlust_host::Inside;
-use bloodlust_link::protocol::{Draft, DraftEdit, Event, Msg, Start};
+use bloodlust_link::protocol::{Draft, DraftEdit, Event, FoundFile, Msg, Start};
 use rune::{Key, Mods};
 
 use super::hands::Hands;
@@ -246,14 +246,16 @@ fn the_files_of_a_page_go_into_the_dialog() {
     let (number, key, deep) = (1, 0, true);
     let asked = Msg::FindFiles { number, key, deep };
     assert_eq!(last(&mut hands), Some(asked));
-    let links = ["https://example.org/a.zip", "https://example.org/b.zip"];
-    let files = links.map(str::to_owned).to_vec();
+    let files = vec![FoundFile {
+        url: "https://example.org/a.zip".to_owned(),
+        page: "https://example.org/more".to_owned(),
+    }];
     hands
         .0
         .update(|state, _| state.found_files(0, Some(Vec::new())));
+    hands.pass();
     assert!(!hands.has("peek/deep"));
     let found = files.clone();
     hands.0.update(|state, _| state.found_files(1, Some(found)));
-    let links = files;
-    assert_eq!(last(&mut hands), Some(Msg::OfferFound { key, links }));
+    assert_eq!(last(&mut hands), Some(Msg::OfferFound { key, files }));
 }
