@@ -208,6 +208,11 @@ fn foot(buttons: impl IntoIterator<Item = El>) -> El {
     beside(space::SNUG).w_full().children(buttons)
 }
 
+/// The words of a quiet button begin where all others do.
+fn flush(button: El) -> El {
+    rune::row().ml(-space::GAP).child(button)
+}
+
 fn name(look: &Look, name: &str) -> El {
     line(name, type_::NAME, look.theme.title)
         .w_full()
@@ -229,6 +234,11 @@ fn question(state: &State, look: &Look, draft: &Draft) -> El {
         .disabled(!ready)
         .on_press(|state: &mut State| state.take_tagged(Start::Now))
         .autofocus();
+    let ask = if draft.items.len() == 1 {
+        "Download this file?"
+    } else {
+        "Download these files?"
+    };
     let (title, facts) = match &*draft.items {
         [only] => {
             let facts = beside(space::SNUG)
@@ -248,11 +258,11 @@ fn question(state: &State, look: &Look, draft: &Draft) -> El {
         .key("question")
         .w_full()
         .h_full()
-        .child(head(look, Sign::Link, "Download this file?", close))
+        .child(head(look, Sign::Link, ask, close))
         .child(name(look, &title))
         .child(facts)
         .child(rune::el().grow(1.0))
-        .child(foot([more, rune::el().grow(1.0), later, now]))
+        .child(foot([flush(more), rune::el().grow(1.0), later, now]))
 }
 
 /// The qualities of a stream. A menu would not fit into the window.
@@ -337,7 +347,7 @@ fn one(state: &State, look: &Look, own: &Download) -> El {
                 .with(sign)
                 .on_press(move |state: &mut State| state.send(turn.message(vec![id])))
         });
-        [all, gap].into_iter().chain(turn).collect()
+        [flush(all), gap].into_iter().chain(turn).collect()
     };
     below(space::SNUG)
         .key("one")
