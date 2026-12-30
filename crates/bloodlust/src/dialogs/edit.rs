@@ -7,7 +7,7 @@ use rune::{El, FileDialogOptions, FileDialogResult, TextEdit, Tx};
 
 use super::{Ask, MOST_CONNECTIONS, close, named, pair};
 use crate::app::State;
-use crate::args::is_web;
+use crate::args::is_link;
 use crate::figures::Units;
 use crate::list::Filter;
 use crate::offer::is_checksum;
@@ -84,7 +84,7 @@ impl Edit {
             changes.push(DownloadChange::Folder(folder));
         }
         if let Some(url) = new(&self.url, &own.url) {
-            if !is_web(&url) {
+            if !is_link(&url) {
                 return Err(Wrong::Url);
             }
             changes.push(DownloadChange::Url(url));

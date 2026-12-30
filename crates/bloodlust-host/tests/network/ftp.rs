@@ -6,7 +6,7 @@ use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use bloodlust_link::protocol::{End, HostCall, HostReply, Request};
+use bloodlust_link::protocol::{End, HostCall, HostReply, Request, VeinReport};
 
 use crate::content;
 use crate::rig::{Rig, Wish};
@@ -148,8 +148,13 @@ fn a_file_comes_in_parts_or_in_one_go() {
                 };
                 rig.draw(1, lane, wish);
             }
-            for lane in [1, 2] {
-                assert_eq!(rig.end(lane).1, End::Full);
+            // Either may be the first.
+            for _ in 0..2 {
+                let end = rig.wait(|report| match report {
+                    VeinReport::Ended { end, .. } => Some(end.clone()),
+                    _ => None,
+                });
+                assert_eq!(end, End::Full);
             }
         } else {
             let wish = Wish {
