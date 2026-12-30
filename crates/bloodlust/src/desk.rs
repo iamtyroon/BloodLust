@@ -283,7 +283,7 @@ fn start_with_system(on: bool) {
 
 /// The links in a copied text, when it is nothing but links to files. An address that somebody
 /// copies to send it to a friend is none of our business.
-fn files_in<'a>(text: &'a str, categories: &[Category]) -> Vec<&'a str> {
+pub(crate) fn files_in<'a>(text: &'a str, categories: &[Category]) -> Vec<&'a str> {
     let known = |ending: &str| {
         let endings = categories.iter().flat_map(|own| &own.extensions);
         endings

@@ -13,6 +13,7 @@ use tokio::time::{Instant, timeout_at};
 
 use super::head::{Head, Packing};
 use super::pool::Pooled;
+use super::wire::Wire;
 use crate::lock;
 use crate::trouble::{Result, network, trouble};
 
@@ -49,6 +50,8 @@ pub(crate) enum Chunk {
 pub(crate) struct Body {
     /// Goes back to the pool when the body has ended well and the server `keeps` it.
     wire: Option<Pooled>,
+    /// Where the server hears what we want, when that is another one. It stops when that one is gone.
+    _talk: Option<Wire>,
     keeps: bool,
     framing: Framing,
     /// Bytes that were read ahead, from `at` on.
@@ -71,6 +74,7 @@ impl Body {
         };
         let mut body = Self {
             wire: Some(wire),
+            _talk: None,
             keeps: head.keeps,
             framing: head.framing,
             ahead,
@@ -87,6 +91,33 @@ impl Body {
             body.end(true);
         }
         body
+    }
+
+    /// The bytes of a file that come over a connection of their own, `length` of them where that is
+    /// known.
+    pub(crate) fn of_file(wire: Pooled, talk: Wire, length: Option<u64>) -> Self {
+        Self {
+            wire: Some(wire),
+            _talk: Some(talk),
+            framing: match length {
+                Some(0) => Framing::Done,
+                Some(length) => Framing::Length(length),
+                None => Framing::Close,
+            },
+            ..Self::nothing()
+        }
+    }
+
+    pub(crate) fn nothing() -> Self {
+        Self {
+            wire: None,
+            _talk: None,
+            keeps: false,
+            framing: Framing::Done,
+            ahead: Vec::new(),
+            at: 0,
+            unpack: None,
+        }
     }
 
     /// How many bytes the server said that it sends, before the first was read.

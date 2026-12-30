@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use bloodlust_art::{Around, Hand, Look};
 use bloodlust_host::door::Knock;
 use bloodlust_link::State as Core;
-use bloodlust_link::protocol::{Download, Event, Id, Msg, Omen, Pulse, Settings};
+use bloodlust_link::protocol::{Download, Event, Id, Link, Msg, Omen, Pulse, Settings};
 use rune::{QuitReason, QuitResponse, TextEdit, Tx};
 
 use crate::args;
@@ -27,6 +27,7 @@ use crate::moves::Moves;
 use crate::offer::Form;
 use crate::pages::covens::Covens;
 use crate::pages::sanctum::{Choice, Sanctum};
+use crate::peek::Peek;
 use crate::seals::Seals;
 use crate::stir::{Passing, Stir};
 use crate::tag::Tag;
@@ -128,6 +129,10 @@ pub(crate) struct State {
     pub(crate) sanctum: Sanctum,
     /// What is written in the dialog for new links, while it is open.
     pub(crate) form: Option<Form>,
+    /// What is behind the link in it.
+    pub(crate) peek: Option<Peek>,
+    /// The links that a browser has sent last, with what it would have sent for them.
+    pub(crate) brought: Vec<Link>,
     /// A queue that somebody wanted for the links in the dialog, and that is not there.
     pub(crate) missed: Option<String>,
     pub(crate) covens: Covens,
@@ -182,6 +187,8 @@ impl State {
             desk: Desk::default(),
             sanctum: Sanctum::default(),
             form: None,
+            peek: None,
+            brought: Vec::new(),
             missed: None,
             covens: Covens::default(),
             familiar: Familiar::default(),

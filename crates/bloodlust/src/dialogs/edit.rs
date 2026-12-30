@@ -129,7 +129,7 @@ impl Wrong {
         match self {
             Self::Name => "A file needs a name.",
             Self::Folder => "Choose a folder for the file.",
-            Self::Url => "A link starts with http:// or https://.",
+            Self::Url => "A link starts with http://, https:// or ftp://.",
             Self::Limit => "Enter a limit like 2 MB/s, or leave it empty.",
             Self::Checksum => "Not an MD5, SHA-1, SHA-256 or SHA-512 checksum.",
         }

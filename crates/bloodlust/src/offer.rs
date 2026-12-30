@@ -71,6 +71,7 @@ impl State {
             self.form.get_or_insert_default().take(draft);
         } else {
             self.form = None;
+            self.peek = None;
             self.missed = None;
             self.menu = self.menu.take().filter(|menu| !menu.is_of_offer());
         }

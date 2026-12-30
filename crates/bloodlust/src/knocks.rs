@@ -25,6 +25,7 @@ impl State {
                 browser,
             } => {
                 if browser {
+                    self.brought.clone_from(&offer.links);
                     let settings = self.core.settings.as_ref();
                     offer.quiet = settings.is_some_and(|settings| settings.browser.quiet);
                 }

@@ -7,7 +7,7 @@ use rune_url::Url;
 
 use crate::trouble::{Result, trouble};
 
-/// An `http` or `https` address with a host.
+/// An `http`, `https` or `ftp` address with a host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Address {
     url: Url,
@@ -21,13 +21,19 @@ impl Address {
 
     /// Where a redirect leads. Servers write whole addresses and parts of them.
     pub(crate) fn join(&self, location: &str) -> Result<Self> {
-        Self::check(self.url.join(&with_ascii_host(location.trim())))
+        let next = Self::check(self.url.join(&with_ascii_host(location.trim())))?;
+        if next.is_ftp() {
+            return Err(trouble(TroubleKind::Address, "it leads out of the web"));
+        }
+        Ok(next)
     }
 
     fn check(parsed: std::result::Result<Url, rune_url::ParseError>) -> Result<Self> {
         let url = parsed.map_err(|error| trouble(TroubleKind::Address, error))?;
-        let known = matches!(url.scheme(), "http" | "https");
-        match (known, url.host_str(), url.port_or_known_default()) {
+        let known = matches!(url.scheme(), "http" | "https" | "ftp");
+        let usual = (url.scheme() == "ftp").then_some(21);
+        let port = url.port_or_known_default().or(usual);
+        match (known, url.host_str(), port) {
             (true, Some(host), Some(port)) if !host.is_empty() => Ok(Self { url, port }),
             _ => Err(trouble(
                 TroubleKind::Address,
@@ -42,6 +48,27 @@ impl Address {
 
     pub(crate) fn https(&self) -> bool {
         self.url.scheme() == "https"
+    }
+
+    pub(crate) fn is_ftp(&self) -> bool {
+        self.url.scheme() == "ftp"
+    }
+
+    /// Another door of the same server.
+    pub(crate) fn at_port(&self, port: u16) -> Self {
+        Self {
+            url: self.url.clone(),
+            port,
+        }
+    }
+
+    /// The path as FTP wants it: from the folder that one begins in, and nothing in it escaped.
+    pub(crate) fn path(&self) -> String {
+        let path = self.url.path();
+        let path = path.strip_prefix('/').unwrap_or(path);
+        rune_url::percent_decode_str(path)
+            .decode_utf8_lossy()
+            .into_owned()
     }
 
     /// Without the brackets of IPv6.
@@ -234,7 +261,7 @@ mod tests {
         for odd in [
             "",
             "example.org/a",
-            "ftp://example.org/a",
+            "sftp://example.org/a",
             "file:///etc/passwd",
             "http://",
         ] {
@@ -247,6 +274,10 @@ mod tests {
         let from = Address::parse("https://example.org/a/b?c").unwrap();
         assert_eq!(from.join("../d").unwrap().as_str(), "https://example.org/d");
         assert_eq!(from.join("//example.net/e").unwrap().host(), "example.net");
+        assert!(from.join("ftp://example.org/f").is_err());
+        let ftp = Address::parse("ftp://example.org/pub/a%20b;1").unwrap();
+        assert_eq!((ftp.port(), &*ftp.path()), (21, "pub/a b;1"));
+        assert_eq!(ftp.at_port(5000).port(), 5000);
         // Two slashes further on begin no host.
         for (path, right) in [
             ("/old//bücher/1", "/old//b%C3%BCcher/1"),

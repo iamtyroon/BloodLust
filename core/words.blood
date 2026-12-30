@@ -43,7 +43,7 @@ pub fn no_part_fault() -> Fault {
 
 priv fn judge_kind(kind: TroubleKind) -> (Fault, Verdict) {
     match kind {
-        .Address => (fault(.Link, "This address cannot be used", "It has to start with http:// or https:// and name a server. Check the link."), .Final)
+        .Address => (fault(.Link, "This address cannot be used", "It has to start with http://, https:// or ftp:// and name a server. Check the link."), .Final)
         .Name => (fault(.Network, "The server was not found", "Check your connection to the internet, and the spelling of the address."), .Again { wait: 0 })
         .Refused => (fault(.Network, "The server does not accept connections", "It may be down for a while. BloodLust tries again."), .Again { wait: 0 })
         .Cut => (fault(.Network, "The connection was cut", "BloodLust goes on from where it was."), .Again { wait: 0 })

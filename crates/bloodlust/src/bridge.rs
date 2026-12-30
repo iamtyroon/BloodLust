@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
-use bloodlust_host::Host;
+use bloodlust_host::{Host, Inside};
 use bloodlust_host::door::{Answer, Door, Knock, Quality};
 use bloodlust_host::system::Folders;
 use bloodlust_link::protocol::{
@@ -22,6 +22,7 @@ use rune::{LocalTime, Waker};
 
 use crate::figures;
 use crate::keyring::Keyring;
+use crate::peek::request_of;
 
 /// What the window hears.
 #[expect(
@@ -145,10 +146,7 @@ impl Bridge {
 
     /// Finds out what there is of a video, while the browser waits. Nothing is an answer, too.
     pub(crate) fn qualities(&self, link: Link, answer: Answer<Vec<Quality>>) {
-        let Self::Live(live) = self else {
-            return;
-        };
-        let Some(host) = live.host.borrow().upgrade() else {
+        let Some(host) = self.host() else {
             return;
         };
         let request = request_of(link);
@@ -174,6 +172,37 @@ impl Bridge {
             });
             answer.send(all.collect());
         });
+    }
+
+    /// See [`Host::look_inside`].
+    pub(crate) fn look_inside(
+        &self,
+        request: Request,
+        reply: impl FnOnce(Option<Vec<Inside>>) + Send + 'static,
+    ) {
+        if let Some(host) = self.host() {
+            host.look_inside(request, reply);
+        }
+    }
+
+    /// See [`Host::find_files`].
+    pub(crate) fn find_files(
+        &self,
+        request: Request,
+        deep: bool,
+        is_file: impl Fn(&str) -> bool + Send + Sync + 'static,
+        reply: impl FnOnce(Option<Vec<String>>) + Send + 'static,
+    ) {
+        if let Some(host) = self.host() {
+            host.find_files(request, deep, is_file, reply);
+        }
+    }
+
+    fn host(&self) -> Option<Arc<Host>> {
+        match self {
+            Self::Live(live) => live.host.borrow().upgrade(),
+            Self::Off(_) => None,
+        }
     }
 
     /// Starts the core again after [`Incoming::Died`].
@@ -299,18 +328,6 @@ fn lines_of(list: &str) -> Vec<Quality> {
         size: None,
     };
     all.into_iter().map(named).collect()
-}
-
-fn request_of(link: Link) -> Request {
-    let is_agent = |own: &Header| own.name.eq_ignore_ascii_case("user-agent");
-    let (agent, headers): (Vec<Header>, Vec<Header>) = link.headers.into_iter().partition(is_agent);
-    Request {
-        url: link.url,
-        headers,
-        user_agent: agent.into_iter().next().unwrap_or_default().value,
-        referrer: link.page,
-        ..Request::default()
-    }
 }
 
 /// Without a door nobody can reach us, and a person who sends a link would wonder why.

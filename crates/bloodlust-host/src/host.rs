@@ -12,7 +12,9 @@ use bloodlust_link::protocol::{
 use tokio::runtime::{Builder, Runtime};
 use tokio::sync::Mutex;
 
+use crate::grab;
 use crate::http::{Http, Part, Reply};
+use crate::inside::{self, Inside};
 use crate::media;
 use crate::system::{self, Keyring};
 use crate::trouble::{Result, trouble, unwanted};
@@ -135,6 +137,46 @@ impl Host {
                 other => wait_for(move || system::call(other)).await,
             };
             reply(done.unwrap_or_else(HostReply::Failed));
+        });
+    }
+
+    /// Lists the files in the zip at this address and returns at once. `reply` hears of it as in
+    /// [`Self::call`], and of nothing when the server or the file does not allow it.
+    pub fn look_inside(
+        &self,
+        request: Request,
+        reply: impl FnOnce(Option<Vec<Inside>>) + Send + 'static,
+    ) {
+        let Some(runtime) = &self.runtime else {
+            return;
+        };
+        let http = Arc::clone(&self.http);
+        runtime.spawn(async move {
+            let found = async {
+                let size = look(&http, &request).await?.size.unwrap_or(0);
+                inside::list(&http, &request, size).await
+            };
+            reply(found.await.ok());
+        });
+    }
+
+    /// Finds the files that a page leads to and returns at once. With `deep` also those of the pages
+    /// that it leads to at its own site. `reply` hears of it as in [`Self::call`], and of nothing when
+    /// the page cannot be read.
+    pub fn find_files(
+        &self,
+        request: Request,
+        deep: bool,
+        is_file: impl Fn(&str) -> bool + Send + Sync + 'static,
+        reply: impl FnOnce(Option<Vec<String>>) + Send + 'static,
+    ) {
+        let Some(runtime) = &self.runtime else {
+            return;
+        };
+        let http = Arc::clone(&self.http);
+        runtime.spawn(async move {
+            let found = grab::find(&http, &request, deep, is_file).await;
+            reply(found.ok());
         });
     }
 }

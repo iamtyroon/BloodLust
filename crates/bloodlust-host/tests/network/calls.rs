@@ -312,7 +312,7 @@ fn every_way_to_fail_has_its_name() {
         Ok(Then::Close)
     });
     for (url, kind) in [
-        ("ftp://a.org/b".into(), TroubleKind::Address),
+        ("sftp://a.org/b".into(), TroubleKind::Address),
         ("nonsense".into(), TroubleKind::Address),
         ("http://no-such-host.invalid/".into(), TroubleKind::Name),
         (format!("http://127.0.0.1:{port}/"), TroubleKind::Refused),

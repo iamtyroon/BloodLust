@@ -5,6 +5,7 @@
 mod address;
 mod body;
 mod dial;
+mod ftp;
 mod head;
 mod pool;
 mod proxy;
@@ -131,6 +132,9 @@ impl Http {
     pub(crate) async fn ask(&self, request: &Request, part: Part) -> Result<Reply> {
         let net = Arc::clone(&lock(&self.net));
         let first = Address::parse(&request.url)?;
+        if first.is_ftp() {
+            return ftp::ask(&net, request, part, &first).await;
+        }
         let mut to = first.clone();
         for _ in 0..=MAX_REDIRECTS {
             let question = question(&net.network, request, part, &first, &to);

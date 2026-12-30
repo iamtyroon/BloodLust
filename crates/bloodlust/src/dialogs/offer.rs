@@ -16,6 +16,7 @@ use crate::dropped::open_links;
 use crate::figures;
 use crate::menu;
 use crate::offer::{Form, NAME};
+use crate::peek;
 use crate::rail::sign_named;
 
 const KEY: &str = "offer";
@@ -125,6 +126,7 @@ fn one(state: &State, look: &Look, form: &Form, item: &DraftItem) -> El {
         .key("offer/one")
         .child(named(look, "Name", name))
         .child(about)
+        .children(peek::view(state, look, item))
 }
 
 fn name_field(look: &Look, form: &Form) -> El {

@@ -16,7 +16,7 @@ use crate::keys::Command;
 use crate::list::is_measured;
 use crate::pages::blades::state_of;
 use crate::view::{around, zoom};
-use crate::{window, words};
+use crate::{peek, window, words};
 
 pub(crate) const SIZE: (f32, f32) = (420.0, 196.0);
 const TITLE: &str = "BloodLust, one download";
@@ -246,7 +246,17 @@ fn question(state: &State, look: &Look, draft: &Draft) -> El {
                 .w_full()
                 .h(space::LINE)
                 .child(known(state, look, only))
-                .children(quality(look, only));
+                .children(quality(look, only))
+                .children(peek::is_zip(only).then(|| {
+                    let url = only.url.clone();
+                    Button::quiet(look, "tag/peek", "See inside").on_press(
+                        move |state: &mut State| {
+                            state.peek(&url);
+                            state.tag.close();
+                            window::show();
+                        },
+                    )
+                }));
             (only.name.clone(), facts)
         }
         many => {

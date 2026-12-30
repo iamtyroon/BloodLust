@@ -22,6 +22,7 @@ mod menu;
 mod moves;
 mod offer;
 mod pages;
+mod peek;
 mod rail;
 #[cfg(any(test, feature = "snap"))]
 mod scenes;
