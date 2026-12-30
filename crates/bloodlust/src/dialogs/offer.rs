@@ -141,7 +141,7 @@ fn name_field(look: &Look, form: &Form) -> El {
 
 /// What the server said about a link. One answer takes the place of another at once, or their words
 /// would be read through each other.
-fn known(state: &State, look: &Look, item: &DraftItem) -> El {
+pub(crate) fn known(state: &State, look: &Look, item: &DraftItem) -> El {
     let own = answer(state, look, item).grow(1.0).min_w(0.0);
     rune::row().min_w(0.0).instant_changes().child(own)
 }

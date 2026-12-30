@@ -136,7 +136,9 @@ fn page(state: &State, look: &Look, cx: &Cx<State>) -> El {
 fn over(state: &State, look: &Look, cx: &Cx<State>) -> impl Iterator<Item = El> {
     let detail = pages::detail::over(state, look);
     let dialogs = [
-        dialogs::offer::dialog(state, look),
+        (!state.is_asked_in_tag())
+            .then(|| dialogs::offer::dialog(state, look))
+            .flatten(),
         dialogs::ask(state, look),
         dialogs::countdown::dialog(state, look, cx),
     ];

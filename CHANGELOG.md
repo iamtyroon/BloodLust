@@ -27,6 +27,14 @@ The window:
 - The menu of the chosen downloads saves their links to a file, and the dialog for new links opens such a
   file.
 
+Window:
+
+- On Windows it shows above the others when it has a question, for example about a download from the
+  browser. It used to open behind the browser.
+- A download from the browser has a small window of its own. It asks what to do, shows the progress and
+  opens the file or its folder, while the large window stays closed. It can be turned off in the settings,
+  under Browser.
+
 ## 1.0.1 (2026-12-29)
 
 Only repairs.

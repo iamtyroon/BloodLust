@@ -29,6 +29,7 @@ use crate::pages::covens::Covens;
 use crate::pages::sanctum::{Choice, Sanctum};
 use crate::seals::Seals;
 use crate::stir::{Passing, Stir};
+use crate::tag::Tag;
 use crate::toasts::Toasts;
 use crate::window;
 
@@ -131,6 +132,7 @@ pub(crate) struct State {
     pub(crate) missed: Option<String>,
     pub(crate) covens: Covens,
     pub(crate) familiar: Familiar,
+    pub(crate) tag: Tag,
     /// Of the watch that runs beside a countdown.
     pub(crate) hand: Hand,
     /// How wide the slot is that the open menu hangs under.
@@ -183,6 +185,7 @@ impl State {
             missed: None,
             covens: Covens::default(),
             familiar: Familiar::default(),
+            tag: Tag::default(),
             hand: Hand::default(),
             slot: 0.0,
             room: Cell::default(),
@@ -415,6 +418,7 @@ impl State {
             changed |= match incoming {
                 Incoming::Event(event) => {
                     stir.hear(&event);
+                    self.hear_for_tag(&event);
                     self.apply(event)
                 }
                 // At the end of a session the core may get to know of it first.
@@ -443,6 +447,7 @@ impl State {
             };
         }
         self.let_in();
+        self.tend_tag(tx);
         let toasts = if self.is_covered() {
             self.toasts.wait();
             (false, None)

@@ -779,6 +779,8 @@ pub struct Browser {
     pub key: String,
     /// Add what the browser sends without a question.
     pub quiet: bool,
+    /// Ask about it in a small window of its own.
+    pub small: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -93,6 +93,7 @@ priv fn browser_from(n: std.json.DocNode) -> Browser {
         port: count_in(n, "port", 1024, 17866, 65535).to_u16(),
         key: one_line(n, "key"),
         quiet: bool_at(n, "quiet") ?? false,
+        small: bool_at(n, "small") ?? true,
     }
 }
 

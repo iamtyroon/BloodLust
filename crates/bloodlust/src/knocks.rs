@@ -38,7 +38,9 @@ impl State {
                         self.missed = Some(name);
                     }
                 }
-                if !offer.quiet {
+                if !offer.quiet && browser {
+                    self.ask_for_browser();
+                } else if !offer.quiet {
                     window::show();
                 }
                 self.send(Msg::Offer(offer));

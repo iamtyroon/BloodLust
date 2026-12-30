@@ -30,6 +30,7 @@ mod self_test;
 mod sounds;
 mod start;
 mod stir;
+mod tag;
 #[cfg(test)]
 mod tests;
 mod title;
