@@ -167,10 +167,12 @@ fn a_browser_gets_in_with_its_key_only_and_only_while_it_may() {
 
     let (status, answer) = call(port, "GET /", extension, "");
     assert_eq!(status, 200);
-    assert!(answer.ends_with(&format!(
-        r#"{{"name":"BloodLust","version":"{}"}}"#,
+    // Whether it loads pages depends on what is installed here.
+    let hello = format!(
+        r#"{{"name":"BloodLust","version":"{}","pages":"#,
         env!("CARGO_PKG_VERSION")
-    )));
+    );
+    assert!(answer.contains(&hello));
     assert!(answer.contains("Access-Control-Allow-Origin: chrome-extension://abcdef\r\n"));
     let (status, answer) = call(port, "OPTIONS /offer", extension, "");
     assert_eq!(status, 204);
