@@ -170,20 +170,10 @@ pub(crate) fn probe(
     }
 }
 
-/// Sites change, and `yt-dlp` follows. Other faults do not go away with a newer one.
+/// Sites change, and `yt-dlp` follows. It says itself which faults a newer one may not have. A server
+/// that is not there is none of them.
 fn may_be_outdated(fault: &str) -> bool {
-    let lower = fault.to_ascii_lowercase();
-    ![
-        "sign in",
-        "log in",
-        "login",
-        "private",
-        "drm",
-        "timed out",
-        "unable to connect",
-    ]
-    .iter()
-    .any(|words| lower.contains(words))
+    fault.contains("on the latest version")
 }
 
 /// Gets a newer `yt-dlp`, at most once a day. Only the one that came with BloodLust: any other
@@ -670,7 +660,10 @@ mod tests {
     #[test]
     fn only_some_faults_ask_for_a_newer_yt_dlp() {
         assert!(may_be_outdated(
-            "ERROR: [youtube] x: Unable to extract player"
+            "ERROR: [youtube] x: Unable to extract title; please report this issue on  https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the appropriate issue template. Confirm you are on the latest version using  yt-dlp -U"
+        ));
+        assert!(!may_be_outdated(
+            "ERROR: [generic] night: Unable to download webpage: Failed to establish a new connection"
         ));
         assert!(!may_be_outdated("Sign in to confirm you are not a bot"));
         assert!(!may_be_outdated("This video is DRM protected"));
