@@ -130,6 +130,16 @@ impl Http {
 
     /// Asks, follows redirects, and gives back the last answer whatever its status.
     pub(crate) async fn ask(&self, request: &Request, part: Part) -> Result<Reply> {
+        self.ask_within(request, part, |_| true).await
+    }
+
+    /// The same, but a redirect to a place that is not `allowed` is not followed.
+    pub(crate) async fn ask_within(
+        &self,
+        request: &Request,
+        part: Part,
+        allowed: impl Fn(&Address) -> bool,
+    ) -> Result<Reply> {
         let net = Arc::clone(&lock(&self.net));
         let first = Address::parse(&request.url)?;
         if first.is_ftp() {
@@ -157,6 +167,10 @@ impl Http {
                 });
             }
             let next = to.join(&head.location)?;
+            if !allowed(&next) {
+                let detail = format!("{} is another site", next.as_str());
+                return Err(unwanted(TroubleKind::Redirect, detail, head.answer));
+            }
             if to.https()
                 && !next.https()
                 && next.host() == first.host()
@@ -320,7 +334,7 @@ fn question(
     let agent = agents.into_iter().flatten().find(|agent| !agent.is_empty());
     add("User-Agent", agent.map_or("", String::as_str));
     // Secrets are for the site they were given for, and never for the open after HTTPS.
-    let home = to.host() == first.host() && (to.https() || !first.https());
+    let home = to.is_home_of(first);
     // As browsers do it: a page read over HTTPS is nothing to be told in the open, and another host
     // learns only the site.
     if let Ok(page) = Address::parse(&request.referrer)

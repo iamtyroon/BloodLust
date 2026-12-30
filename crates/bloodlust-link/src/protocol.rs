@@ -44,6 +44,12 @@ pub enum Msg {
         key: u32,
         deep: bool,
     },
+    /// Put the files that were found on the page at the item `key` into the draft. Those of its own
+    /// host are asked for with the same login and headers.
+    OfferFound {
+        key: u32,
+        links: Vec<String>,
+    },
 
     /// Start or go on, also after a failure.
     Resume {

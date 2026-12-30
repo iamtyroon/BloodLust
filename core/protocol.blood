@@ -33,6 +33,9 @@ pub enum Msg {
     /// Find the files that the page at the item `key` leads to, answered in the same way. With `deep`
     /// also those of the pages that it leads to at its own site.
     FindFiles { number: u64, key: u32, deep: bool }
+    /// Put the files that were found on the page at the item `key` into the draft. Those of its own
+    /// host are asked for with the same login and headers.
+    OfferFound { key: u32, links: Vec<str> }
 
     /// Start or go on, also after a failure.
     Resume { ids: Vec<u64> }

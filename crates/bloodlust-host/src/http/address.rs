@@ -87,6 +87,12 @@ impl Address {
         (self.https(), self.host(), self.port)
     }
 
+    /// Whether this one may hear what was given for `given`: only the same host, and never in the open
+    /// what was meant for HTTPS.
+    pub(crate) fn is_home_of(&self, given: &Self) -> bool {
+        self.host() == given.host() && (self.https() || !given.https())
+    }
+
     /// `host` or `host:port`, for the `Host` header.
     pub(crate) fn authority(&self) -> String {
         let host = self.url.host_str().unwrap_or_default();

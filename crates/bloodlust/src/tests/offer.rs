@@ -252,9 +252,8 @@ fn the_files_of_a_page_go_into_the_dialog() {
         .0
         .update(|state, _| state.found_files(0, Some(Vec::new())));
     assert!(!hands.has("peek/deep"));
-    hands.0.update(|state, _| state.found_files(1, Some(files)));
-    let Some(Msg::Offer(offer)) = last(&mut hands) else {
-        panic!("nothing was offered");
-    };
-    assert_eq!(offer.text, links.join("\n"));
+    let found = files.clone();
+    hands.0.update(|state, _| state.found_files(1, Some(found)));
+    let links = files;
+    assert_eq!(last(&mut hands), Some(Msg::OfferFound { key, links }));
 }

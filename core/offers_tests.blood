@@ -240,3 +240,25 @@ test "what is behind a link is asked for with the login and the headers of its d
     assert r.url == X && r.user == "me" && r.password == "word" && r.referrer == "https://a.org/"
     assert r.headers.any { h => h.name == "Cookie" && h.value == COOKIE }
 }
+
+test "the files of a page are asked for as the page was, but only at its own host" {
+    let (own, other) = ("https://a.org/one.zip", "https://b.org/two.zip")
+    for typed in [true, false] {
+        let w = World.with(2, Served { size: 1_000 })
+        for url in [own.clone(), other.clone()] { w.web.insert(url.clone(), Served { size: 1_000 }) }
+        w.send(.Offer { value: Offer { quiet: false, ..from_browser(if typed { X } else { "https://me:word@a.org/x.bin" }, "") } })
+        if typed { w.send(.EditDraft(.Login { user: "me", password: "word" })) }
+        w.rest()
+        let key = if w.window.draft is .Some(d) { d.items[0].key } else { 0 }
+        w.send(.OfferFound { key, links: [own.clone(), other.clone(), X.clone()] })
+        // Its link may be gone by now.
+        w.send(.OfferFound { key: 99, links: ["https://a.org/no.zip"] })
+        w.rest()
+        w.send(.AcceptDraft { start: .Later })
+        w.rest()
+        assert w.window.order.len() == 3 && w.wrong == ""
+        let (first, second) = (w.shown(2), w.shown(3))
+        assert first.url == own && first.user == "me" && first.page == X && [h.value.clone() for h in first.headers] == [COOKIE.clone()]
+        assert second.url == other && second.user == "" && second.headers.is_empty()
+    }
+}

@@ -303,11 +303,12 @@ pub(crate) fn is_file_with<'a>(link: &str, endings: impl IntoIterator<Item = &'a
         .splitn(4, '/')
         .nth(3)
         .and_then(|path| path.rsplit('/').next());
-    let ending = name.and_then(|name| name.rsplit_once('.'));
-    ending.is_some_and(|(_, ending)| {
-        endings
-            .into_iter()
-            .any(|own| own.eq_ignore_ascii_case(ending))
+    let name = name.unwrap_or_default().to_ascii_lowercase();
+    // One may have more than one part, such as `tar.gz`.
+    let mut endings = endings.into_iter().map(|own| own.to_ascii_lowercase());
+    endings.any(|own| {
+        name.strip_suffix(&own)
+            .is_some_and(|name| name.ends_with('.'))
     })
 }
 
@@ -424,5 +425,8 @@ mod tests {
         ] {
             assert_eq!(of(text), 0, "{text}");
         }
+        let packed = ["tar.gz".to_owned()];
+        assert!(is_file_with("https://example.org/a.Tar.gz?b", &packed));
+        assert!(!is_file_with("https://example.org/a.gz", &packed));
     }
 }

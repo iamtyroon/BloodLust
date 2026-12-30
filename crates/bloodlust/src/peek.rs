@@ -4,7 +4,7 @@
 use bloodlust_art::widgets::{Button, below, beside, line, spinner};
 use bloodlust_art::{Look, Sign, space, type_};
 use bloodlust_host::Inside;
-use bloodlust_link::protocol::{Draft, DraftItem, FaultKind, Msg, Via};
+use bloodlust_link::protocol::{Draft, DraftItem, FaultKind, Msg};
 use rune::{El, ScrollSpec};
 
 use crate::app::State;
@@ -112,8 +112,9 @@ impl State {
                 own.found = Found::Nothing("There are no links to files on it.");
             }
             Some(files) => {
+                let key = own.key;
                 self.peek = None;
-                self.offer(Via::Window, files.join("\n"));
+                self.send(Msg::OfferFound { key, links: files });
             }
         }
     }

@@ -129,6 +129,38 @@ pub fn Engine.offer(mut e: Engine, move o: Offer) {
     e.draft = .Some(move d)
 }
 
+/// The files that the page at the item `key` leads to.
+pub fn Engine.offer_found(mut e: Engine, key: u32, links: Vec<str>) {
+    let .Some(d) = std.mem.replace(mut e.draft, .None) else { return }
+    if d.items.find_index({ c => c.item.key == key }) is .Some(i) { e.add_found(mut d, i, links) }
+    e.draft = .Some(move d)
+}
+
+/// Whoever may see the page may load what is on it, but its secrets are for its own host.
+priv fn Engine.add_found(mut e: Engine, mut d: DraftState, i: u64, links: Vec<str>) {
+    let (page, from, late) = (d.items[i].item.url.clone(), d.items[i].found.clone(), d.items[i].late)
+    let there: Set<str> = Set.new()
+    for line in d.text.split("\n") { there.insert(line.trim().clone()) }
+    let lines: Vec<str> = [d.text.clone()]
+    for text in links {
+        let .Some(address) = read_address(text) else { continue }
+        let url = address.url.clone()
+        if there.contains(url) { continue }
+        if address.user.is_empty() && is_home(page, url) {
+            address.user = from.address.user.clone()
+            address.password = from.address.password.clone()
+        }
+        let headers = [h.clone() for h in from.link.headers if goes_along(h.name, page, url)]
+        lines.push(url.clone())
+        d.known.insert(url.clone(), Found { address, link: Link { url, name: "", page: page.clone(), headers, quality: "", stream: false } })
+    }
+    d.text = std.text.join(lines, "\n")
+    let last = e.last_key
+    e.refill(mut d)
+    if !d.user.is_empty() { for c in mut d.items { if c.item.key > last { c.late = late || !is_home(page, c.item.url) } } }
+    d.touched(e.now.ns)
+}
+
 priv fn DraftState.touched(mut d: DraftState, now: u64) {
     d.dirty = true
     d.say_at = now

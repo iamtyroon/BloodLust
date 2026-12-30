@@ -50,7 +50,7 @@ test "every message is read as what it says" {
             names.insert(line_name(line))
         }
         // One of each: adding a message without a line here is a mistake.
-        assert names.len() == 39
+        assert names.len() == 40
     }
 }
 
