@@ -24,6 +24,8 @@ const FILE: &str = "window.json";
 const PLACE: &str = "place";
 /// Where the small window is, in points.
 const FAMILIAR: &str = "familiar";
+/// Where the one about a download is.
+const TAG: &str = "tag";
 /// Whether the first start is over.
 const MET: &str = "met";
 
@@ -31,6 +33,7 @@ thread_local! {
     /// Where the window is now. A window has one thread.
     static LAST: Cell<Option<WindowPlacement>> = const { Cell::new(None) };
     static FAMILIAR_LAST: Cell<Option<[f64; 2]>> = const { Cell::new(None) };
+    static TAG_LAST: Cell<Option<[f64; 2]>> = const { Cell::new(None) };
 }
 
 /// Remembers the way to the window of this app.
@@ -112,27 +115,44 @@ pub(crate) fn leave() {
     if let Some(placement) = LAST.take() {
         keep(data, &placement);
     }
-    if let Some(at) = FAMILIAR_LAST.get() {
-        let _ = Prefs::at(data.join(FILE)).set(FAMILIAR, &at);
+    for (name, last) in [(FAMILIAR, &FAMILIAR_LAST), (TAG, &TAG_LAST)] {
+        if let Some(at) = last.get() {
+            let _ = Prefs::at(data.join(FILE)).set(name, &at);
+        }
     }
 }
 
 /// Remembers where the small window is.
 pub(crate) fn note_familiar(placement: &WindowPlacement) {
+    FAMILIAR_LAST.set(Some(point_of(placement)));
+}
+
+/// Remembers where the one about a download is.
+pub(crate) fn note_tag(placement: &WindowPlacement) {
+    TAG_LAST.set(Some(point_of(placement)));
+}
+
+fn point_of(placement: &WindowPlacement) -> [f64; 2] {
     let point = |at: i32| f64::from(at) / placement.scale;
-    FAMILIAR_LAST.set(Some([
-        point(placement.position.0),
-        point(placement.position.1),
-    ]));
+    [point(placement.position.0), point(placement.position.1)]
 }
 
 /// Where the small window was the last time.
 pub(crate) fn place_of_familiar() -> Option<(f64, f64)> {
+    last_place(FAMILIAR, FAMILIAR_LAST.get())
+}
+
+/// Where the one about a download was the last time.
+pub(crate) fn place_of_tag() -> Option<(f64, f64)> {
+    last_place(TAG, TAG_LAST.get())
+}
+
+fn last_place(name: &str, last: Option<[f64; 2]>) -> Option<(f64, f64)> {
     let saved = || {
         let folders = start::folders_of_window()?;
-        Prefs::at(folders.data.join(FILE)).get(FAMILIAR)
+        Prefs::at(folders.data.join(FILE)).get(name)
     };
-    let [x, y] = FAMILIAR_LAST.get().or_else(saved)?;
+    let [x, y] = last.or_else(saved)?;
     Some((x, y))
 }
 

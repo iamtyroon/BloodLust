@@ -16,6 +16,19 @@ pub fn to_the_top(title: &'static str) {
     let _ = title;
 }
 
+/// Where a window of this size has to begin to be in the middle of the main screen, in points. Nothing
+/// where the system does that by itself.
+pub fn middle_of_screen(size: (f32, f32)) -> Option<(f64, f64)> {
+    #[cfg(windows)]
+    let place = windows::middle(size);
+    #[cfg(not(windows))]
+    let place = {
+        let _ = size;
+        None
+    };
+    place
+}
+
 #[cfg(windows)]
 mod windows {
     use std::ptr::null_mut;
@@ -24,13 +37,15 @@ mod windows {
 
     use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
     use windows_sys::Win32::UI::Shell::{
         QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
         SHQueryUserNotificationState,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOPMOST, IsIconic,
-        IsWindowVisible, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
+        FindWindowExW, GetSystemMetrics, GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOPMOST,
+        IsIconic, IsWindowVisible, SM_CXFULLSCREEN, SM_CYFULLSCREEN, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOSIZE, SetWindowPos,
     };
 
     /// How Rune calls its windows.
@@ -39,6 +54,21 @@ mod windows {
     const LOOK: Duration = Duration::from_millis(100);
     const TRIES: usize = 30;
     const MOST: usize = 16;
+
+    #[expect(unsafe_code, reason = "std knows no screens")]
+    pub(super) fn middle((wide, high): (f32, f32)) -> Option<(f64, f64)> {
+        // SAFETY: the calls take plain values.
+        let (dots, across, down) = unsafe {
+            (
+                GetDpiForSystem(),
+                GetSystemMetrics(SM_CXFULLSCREEN),
+                GetSystemMetrics(SM_CYFULLSCREEN),
+            )
+        };
+        let points = |pixels: i32| f64::from(pixels) * 96.0 / f64::from(dots);
+        let place = |room: i32, own: f32| ((points(room) - f64::from(own)) / 2.0).max(0.0);
+        (dots > 0 && across > 0 && down > 0).then(|| (place(across, wide), place(down, high)))
+    }
 
     /// Whether something fills the screen that nobody wants to have covered.
     #[expect(unsafe_code, reason = "std does not know what is on the screen")]
@@ -134,6 +164,7 @@ mod tests {
         WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
     };
 
+    use super::middle_of_screen;
     use super::windows::{raise, wide};
 
     const CLASS: &str = "STATIC";
@@ -170,6 +201,13 @@ mod tests {
             below = unsafe { GetWindow(below, GW_HWNDNEXT) };
         }
         below == other
+    }
+
+    #[test]
+    fn a_larger_window_begins_further_out() {
+        let (small, large) = (middle_of_screen((100.0, 100.0)), middle_of_screen((300.0, 200.0)));
+        let ((x, y), (left, top)) = (small.unwrap(), large.unwrap());
+        assert!((x - left - 100.0).abs() < 0.01 && (y - top - 50.0).abs() < 0.01);
     }
 
     #[test]

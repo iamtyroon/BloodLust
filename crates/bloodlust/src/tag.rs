@@ -3,7 +3,7 @@
 
 use bloodlust_art::widgets::{Button, below, beside, line, stepper, uncut};
 use bloodlust_art::{Blade, Edge, Look, Plate, Sign, blade, sign, space, type_};
-use bloodlust_host::system::to_the_top;
+use bloodlust_host::system::{middle_of_screen, to_the_top};
 use bloodlust_link::protocol::{
     Download, Draft, DraftEdit, DraftItem, Event, Id, Msg, Start, Status,
 };
@@ -161,10 +161,19 @@ fn spec(size: (f32, f32)) -> SharedWindowSpec<State> {
     options.transparent = true;
     options.borderless = true;
     options.resizable = false;
-    SharedWindowSpec::new("tag", TITLE, size, view)
+    let spec = SharedWindowSpec::new("tag", TITLE, size, view)
         .options(options)
         .open_inactive()
         .poll(State::poll)
+        .on_placement(|_, placement, _| {
+            window::note_tag(&placement);
+            false
+        });
+    // The system would put it into a corner.
+    match window::place_of_tag().or_else(|| middle_of_screen(size)) {
+        Some(at) => spec.logical_position(at),
+        None => spec,
+    }
 }
 
 pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
