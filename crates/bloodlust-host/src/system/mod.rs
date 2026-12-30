@@ -7,6 +7,7 @@ mod front;
 mod keyring;
 #[cfg(any(test, target_os = "macos"))]
 mod one_entry;
+mod origin;
 mod power;
 mod space;
 
@@ -26,6 +27,7 @@ pub(crate) use self::folders::config_dir;
 pub(crate) use self::folders::wide_text;
 pub use self::front::to_the_top;
 pub(crate) use self::keyring::Keyring;
+pub use self::origin::came_from;
 use crate::trouble::{Result, disk, trouble};
 
 /// The name that desktops know the app by.

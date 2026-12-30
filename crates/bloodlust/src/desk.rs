@@ -2,6 +2,7 @@
 //! copied, the start with the system, and a computer that stays awake.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 
 use bloodlust_host::awake::Awake;
@@ -126,6 +127,7 @@ impl State {
         let Some(settings) = self.core.settings.as_ref().filter(|_| self.desk.there) else {
             return;
         };
+        self.tell_origins(&ends.finished);
         let (system, sounds) = (&settings.system, settings.look.sounds);
         if sounds && !ends.finished.is_empty() {
             play(sounds::bell);
@@ -144,6 +146,22 @@ impl State {
                 // The desktop may take its time to answer.
                 std::thread::spawn(move || notify::post(title, &body, &id));
             }
+        }
+    }
+
+    /// Lets the system know that these files are from the network.
+    fn tell_origins(&self, ids: &[Id]) {
+        let found = ids.iter().filter_map(|id| self.core.downloads.get(id));
+        let files: Vec<_> = found
+            .map(|one| (Path::new(&one.folder).join(&one.name), one.url.clone()))
+            .collect();
+        if !files.is_empty() {
+            // A virus scanner may take its time.
+            std::thread::spawn(move || {
+                for (file, url) in files {
+                    system::came_from(&file, &url);
+                }
+            });
         }
     }
 
