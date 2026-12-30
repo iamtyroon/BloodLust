@@ -3,6 +3,7 @@
 
 mod ending;
 mod folders;
+mod front;
 mod keyring;
 #[cfg(any(test, target_os = "macos"))]
 mod one_entry;
@@ -23,6 +24,7 @@ pub use self::folders::Folders;
 pub(crate) use self::folders::config_dir;
 #[cfg(windows)]
 pub(crate) use self::folders::wide_text;
+pub use self::front::to_the_top;
 pub(crate) use self::keyring::Keyring;
 use crate::trouble::{Result, disk, trouble};
 

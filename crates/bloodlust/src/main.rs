@@ -103,7 +103,7 @@ fn app(poll: fn(&mut State, f64, &mut Tx) -> bool) -> App<State> {
         families: bloodlust_art::type_::FAMILIES,
         #[cfg(feature = "snap")]
         scenes: scenes::ALL,
-        ..AppSpec::new("BloodLust", SIZE, State::new, view::view)
+        ..AppSpec::new(window::TITLE, SIZE, State::new, view::view)
     })
     .app_id("io.github.yappologistic.BloodLust")
     .titlebar(title::titlebar())

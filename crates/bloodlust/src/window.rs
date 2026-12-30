@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use bloodlust_host::system::to_the_top;
 use rune::prefs::Prefs;
 use rune::{App, AppHandle, Tx, WindowPlacement};
 
@@ -14,6 +15,9 @@ use crate::start;
 
 /// There is one window, and it is asked for from the tray, the door and the command line.
 static HANDLE: OnceLock<AppHandle<State>> = OnceLock::new();
+
+/// What the window is called.
+pub(crate) const TITLE: &str = "BloodLust";
 
 /// Beside the core's own files.
 const FILE: &str = "window.json";
@@ -39,6 +43,7 @@ pub(crate) fn known(app: App<State>) -> App<State> {
 pub(crate) fn show() {
     if let Some(handle) = HANDLE.get() {
         handle.open();
+        to_the_top(TITLE);
     }
 }
 
