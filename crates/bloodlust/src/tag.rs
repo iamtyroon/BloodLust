@@ -238,7 +238,8 @@ fn question(state: &State, look: &Look, draft: &Draft) -> El {
     };
     below(space::SNUG)
         .key("question")
-        .size_full()
+        .w_full()
+        .h_full()
         .child(head(look, Sign::Link, "Download this file?", close))
         .child(name(look, &title))
         .child(facts)
@@ -257,7 +258,17 @@ fn quality(look: &Look, item: &DraftItem) -> Option<El> {
         let variant = most.saturating_sub(now);
         state.edit_draft(DraftEdit::Variant { key, variant });
     };
-    (most > 0).then(|| stepper(look, "tag/quality", "Quality", now, shown, [0, most], choose))
+    (most > 0).then(|| {
+        stepper(
+            look,
+            "tag/quality",
+            "Quality",
+            now,
+            shown,
+            [0, most],
+            choose,
+        )
+    })
 }
 
 fn one(state: &State, look: &Look, own: &Download) -> El {
@@ -322,7 +333,8 @@ fn one(state: &State, look: &Look, own: &Download) -> El {
     };
     below(space::SNUG)
         .key("one")
-        .size_full()
+        .w_full()
+        .h_full()
         .child(head(look, Sign::Document, status, close))
         .child(name(look, &own.name))
         .child(steel)
