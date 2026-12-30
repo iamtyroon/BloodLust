@@ -33,6 +33,7 @@ priv fn Found.over(move f: Found, old: Found) -> Found {
     if f.link.name.trim().is_empty() { f.link.name = old.link.name.clone() }
     if f.link.page.is_empty() { f.link.page = old.link.page.clone() }
     if f.link.headers.is_empty() { f.link.headers = old.link.headers.clone() }
+    if f.link.quality.is_empty() { f.link.quality = old.link.quality.clone() }
     f
 }
 
@@ -54,6 +55,8 @@ priv struct Candidate {
     /// Selectable formats returned by `yt-dlp` for a web media page.
     media: Vec<MediaFormat> = []
     media_title: str = ""
+    /// The quality that was picked in the browser, until it is known which ones there are.
+    wanted: str = ""
     probing_media: bool = false
     /// The file that has its place now.
     there: Option<Sight> = .None
@@ -151,6 +154,7 @@ priv fn Engine.refill(mut e: Engine, mut d: DraftState) {
 priv fn Candidate.learn(mut c: Candidate, more: Found) {
     let found = more.clone().over(c.found)
     if found == c.found { return }
+    if found.link.quality != c.found.link.quality { c.wanted = found.link.quality.clone() }
     c.found = found
     c.turn += 1
     if !c.named && !c.found.link.name.trim().is_empty() {
@@ -162,14 +166,15 @@ priv fn Candidate.learn(mut c: Candidate, more: Found) {
 
 priv fn Engine.candidate(mut e: Engine, move a: Address, d: DraftState) -> Candidate {
     e.last_key += 1
-    let link = if d.known.get_view(a.url) is .Some(f) { f.link.clone() } else { Link { url: a.url.clone(), name: "", page: "", headers: [] } }
+    let link = if d.known.get_view(a.url) is .Some(f) { f.link.clone() } else { Link { url: a.url.clone(), name: "", page: "", headers: [], quality: "" } }
     let stream = is_playlist("", a.url)
     let name = file_name(NameHints { given: link.name.clone(), url: a.url.clone() })
     let item = DraftItem {
         key: e.last_key, url: a.url.clone(), name: if stream { stream_name(name) } else { name }, folder: "", kind: if stream { .Stream } else { .File },
         category: .None, chosen: true, looking: true, size: .None, resumable: .None, fault: .None, twin: .None, taken: false, variants: [], variant: 0,
     }
-    Candidate { item, found: Found { address: move a, link } }
+    let wanted = link.quality.clone()
+    Candidate { item, found: Found { address: move a, link }, wanted }
 }
 
 /// Works out where each item goes, and who has its place already.
@@ -427,7 +432,7 @@ priv fn Candidate.is_known(mut c: Candidate, move fault: Option<Fault>, hope: bo
 }
 
 priv fn Engine.draft_looked(mut e: Engine, mut d: DraftState, i: u64, move a: Answer) {
-    if is_page(a, d.items[i].item.url) {
+    if is_page(a, d.items[i].item.url) || is_dash(a, d.items[i].item.url) {
         d.items[i].probing_media = true
         return e.ask_media(d, i)
     }
@@ -477,12 +482,28 @@ priv fn Candidate.read_media(mut c: Candidate, move info: MediaInfo) {
             c.item.variant = idx.to_u32()
         }
     }
+    c.pick_wanted()
     if c.item.variant.to_u64() >= c.media.len() { c.item.variant = 0 }
     c.item.kind = .File
     c.item.resumable = .Some(true)
     c.answer = .None
     c.apply_media_variant()
     c.is_known(.None, true)
+}
+
+/// Takes the quality that was picked in the browser. After that a person decides here.
+priv fn Candidate.pick_wanted(mut c: Candidate) {
+    let wanted = std.mem.take(mut c.wanted)
+    if quality_at(c.item.variants, wanted) is .Some(i) { c.item.variant = i.to_u32() }
+}
+
+/// Where a quality is in a list. The same one is `1080p` in one list and `1080p MP4` in another.
+pub fn quality_at(labels: Vec<str>, wanted: str) -> Option<u64> {
+    if wanted.is_empty() { return .None }
+    if labels.find_index({ l => l == wanted }) is .Some(i) { return .Some(i) }
+    let lines = wanted.split(" ")[0].clone()
+    if !lines.ends_with("p") { return .None }
+    labels.find_index { l => l.split(" ")[0] == lines }
 }
 
 priv fn Candidate.apply_media_variant(mut c: Candidate) {
@@ -503,6 +524,7 @@ priv fn Candidate.read_qualities(mut c: Candidate, move read: Result<Playlist, N
         .Ok(.Variants(all)) => {
             c.item.variants = [v.label.clone() for v in all]
             c.qualities = move all
+            c.pick_wanted()
             if c.item.variant.to_u64() >= c.qualities.len() { c.item.variant = 0 }
         }
         .Ok(.Pieces(p)) => if !c.named && c.item.name.ends_with(".ts") {

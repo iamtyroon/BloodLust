@@ -3,6 +3,8 @@
 import { hostOf } from "./rules.js";
 
 const STREAMS = /^(application|audio)\/(vnd\.apple\.mpegurl|x-mpegurl|mpegurl)$/;
+/** The other kind of stream. */
+const DASH = "application/dash+xml";
 /** Pieces of streams. The list they belong to is what is wanted. */
 const PIECES = /^video\/(mp2t|iso\.segment)$/;
 const PIECE_ENDINGS = /\.(ts|m4s|m4f|cmfv|cmfa|aac|vtt|key)$/;
@@ -11,7 +13,7 @@ const SMALLEST = 100_000;
 const MOST = 50;
 
 /** Whether the address is that of the list of a stream, which is no film by itself. */
-export const isPlaylist = (url) => /\.m3u8$/i.test(new URL(url).pathname);
+export const isPlaylist = (url) => /\.(m3u8|mpd)$/i.test(new URL(url).pathname);
 
 /** What an answer brings, as `{ url, kind, size, name }`, or nothing when it is no film or music. */
 export function media({ url, statusCode, responseHeaders = [] }) {
@@ -20,7 +22,7 @@ export function media({ url, statusCode, responseHeaders = [] }) {
 	const type = header("content-type").split(";")[0].trim().toLowerCase();
 	const path = new URL(url).pathname;
 	const name = fileName(path);
-	if (STREAMS.test(type) || isPlaylist(url)) return { url, kind: "stream", size: null, name };
+	if (STREAMS.test(type) || type === DASH || isPlaylist(url)) return { url, kind: "stream", size: null, name };
 	const kind = type.match(/^(video|audio)\//)?.[1];
 	if (!kind || PIECES.test(type) || PIECE_ENDINGS.test(path.toLowerCase())) return undefined;
 	const whole = header("content-range").match(/\/(\d+)$/)?.[1] ?? header("content-length");
@@ -48,6 +50,18 @@ export function behind(list, src) {
 	if (!hostOf(src)) return list.filter(({ kind }) => kind === "stream");
 	const known = list.find(({ url }) => url === src);
 	return [known ?? { url: src, kind: isPlaylist(src) ? "stream" : "video", size: null, name: fileName(new URL(src).pathname) }];
+}
+
+/** Whether there may be several of it. */
+export const hasQualities = ({ kind }) => kind === "stream" || kind === "page";
+
+/**
+ * Those of `all` that BloodLust can load of `one`. The list of a stream only tells how many lines
+ * there are, and not what else could be made of it.
+ */
+export function qualitiesOf({ kind, url }, all) {
+	if (kind !== "stream" || !/\.m3u8$/i.test(new URL(url).pathname)) return all;
+	return all.filter(({ label }) => /^\d+p\b/.test(label)).map(({ label, size }) => ({ label: label.split(" ")[0], size }));
 }
 
 /** The title of the page says more than `master.m3u8`. */

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-use bloodlust_host::door::{Claim, Client, Door, Knock, claim, fresh_key};
+use bloodlust_host::door::{Claim, Client, Door, Knock, Quality, claim, fresh_key};
 use bloodlust_link::protocol::{Download, Header, Link, Offer, Status, Via};
 
 const KEY: &str = "0123456789abcdef";
@@ -297,6 +297,36 @@ fn a_browser_that_went_mad_is_slowed_down() {
     assert!(refused);
     let client = Client::find(&folder.0).unwrap();
     assert!((0..100).all(|_| client.downloads().is_ok()));
+}
+
+#[test]
+fn only_a_browser_asks_for_the_qualities_of_a_video() {
+    let folder = Folder::new("qualities");
+    let (door, hears) = door(&folder);
+    let port = browser(&door);
+    let key = format!("Authorization: Bearer {KEY}\r\n");
+    let link = Link {
+        url: "https://example.org/film".into(),
+        ..Link::default()
+    };
+    let body = serde_json::to_string(&link).unwrap();
+    assert_eq!(call(port, "POST /qualities", "", &body).0, 401);
+    let asks = std::thread::spawn(move || call(port, "POST /qualities", &key, &body));
+    let Knock::Qualities {
+        link: heard,
+        answer,
+    } = hears.recv().unwrap()
+    else {
+        panic!("not a question");
+    };
+    assert_eq!(heard, link);
+    answer.send(vec![Quality {
+        label: "720p MP4".into(),
+        size: Some(9),
+    }]);
+    let (status, answer) = asks.join().unwrap();
+    assert_eq!(status, 200);
+    assert!(answer.ends_with(r#"[{"label":"720p MP4","size":9}]"#));
 }
 
 #[test]

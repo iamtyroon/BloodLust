@@ -8,13 +8,14 @@
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use bloodlust_host::Host;
-use bloodlust_host::door::{Door, Knock};
+use bloodlust_host::door::{Answer, Door, Knock, Quality};
 use bloodlust_host::system::Folders;
 use bloodlust_link::protocol::{
-    After, Browser, Event, Hello, HostCall, HostReply, Id, Msg, Notice, NoticeAction, Tone,
+    After, Browser, Event, Header, Hello, HostCall, HostReply, Id, Link, Msg, Notice, NoticeAction,
+    Request, Tone,
 };
 use bloodlust_link::{Core, Death, Output, Voice, find_core};
 use rune::{LocalTime, Waker};
@@ -67,6 +68,8 @@ pub(crate) struct Live {
     inbox: Arc<Inbox>,
     folders: Result<Folders, String>,
     core: RefCell<Option<Core>>,
+    /// That of the core. It ends with it.
+    host: RefCell<Weak<Host>>,
     door: Option<Door>,
     /// What the door for browsers is open with now.
     browser: RefCell<Option<Browser>>,
@@ -91,6 +94,7 @@ impl Bridge {
             inbox,
             folders,
             core: RefCell::new(None),
+            host: RefCell::default(),
             door,
             browser: RefCell::new(None),
         };
@@ -137,6 +141,28 @@ impl Bridge {
             Self::Live(live) => lock(&live.inbox.items).pop_front(),
             Self::Off(off) => off.heard.borrow_mut().pop_front(),
         }
+    }
+
+    /// Finds out what there is of a video, while the browser waits. Nothing is an answer, too.
+    pub(crate) fn qualities(&self, link: Link, answer: Answer<Vec<Quality>>) {
+        let Self::Live(live) = self else {
+            return;
+        };
+        let Some(host) = live.host.borrow().upgrade() else {
+            return;
+        };
+        let request = request_of(link);
+        host.call(HostCall::ProbeMedia { request }, move |reply| {
+            let formats = match reply {
+                HostReply::Media(info) => info.formats,
+                _ => Vec::new(),
+            };
+            let all = formats.into_iter().map(|own| Quality {
+                label: own.label,
+                size: own.size,
+            });
+            answer.send(all.collect());
+        });
     }
 
     /// Starts the core again after [`Incoming::Died`].
@@ -197,12 +223,13 @@ impl Live {
         // there first, and nothing is reported before there was work.
         let voice: Arc<OnceLock<Voice>> = Arc::default();
         let reports = Arc::clone(&voice);
-        let host = Host::start(&folders.data, move |report| {
+        let host = Arc::new(Host::start(&folders.data, move |report| {
             if let Some(voice) = reports.get() {
                 voice.send(Msg::Vein(report));
             }
         })
-        .map_err(|error| format!("The network could not be set up: {error}."))?;
+        .map_err(|error| format!("The network could not be set up: {error}."))?);
+        self.host.replace(Arc::downgrade(&host));
         let inbox = Arc::clone(&self.inbox);
         let answers = Arc::clone(&voice);
         let core = Core::start(&path, hello(folders), move |output| match output {
@@ -229,6 +256,19 @@ impl Live {
         .map_err(|error| format!("A part of BloodLust could not be started: {error}."))?;
         let _ = voice.set(core.voice());
         Ok(core)
+    }
+}
+
+/// What the browser would have sent for this link.
+fn request_of(link: Link) -> Request {
+    let is_agent = |own: &Header| own.name.eq_ignore_ascii_case("user-agent");
+    let (agent, headers): (Vec<Header>, Vec<Header>) = link.headers.into_iter().partition(is_agent);
+    Request {
+        url: link.url,
+        headers,
+        user_agent: agent.into_iter().next().unwrap_or_default().value,
+        referrer: link.page,
+        ..Request::default()
     }
 }
 

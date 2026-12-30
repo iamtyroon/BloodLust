@@ -187,6 +187,9 @@ pub struct Link {
     pub page: String,
     /// Sent with every request for it: cookies, for example.
     pub headers: Vec<Header>,
+    /// The quality that a person has picked in the browser, or empty. An older extension has none.
+    #[serde(default)]
+    pub quality: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

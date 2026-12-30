@@ -7,6 +7,8 @@ Browser:
 - A bar over a video that plays downloads it with one click. It can be turned off in the settings of the
   extension.
 - On Windows the question about a new download shows above the browser, and not behind it.
+- The bar over a video lists every quality with its size, and sends the one that is picked.
+- MPEG-DASH streams of a page are found, too.
 
 Windows:
 

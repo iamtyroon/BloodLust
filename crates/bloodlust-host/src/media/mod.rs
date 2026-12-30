@@ -14,7 +14,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bloodlust_link::protocol::{MediaInfo, Request, TroubleKind};
 use tokio::runtime::Handle;
@@ -138,11 +138,50 @@ impl Tools {
     }
 }
 
-/// Probes a web page URL with `yt-dlp --dump-single-json`.
+/// What was found lately. The browser asks for the qualities first and offers the page after that,
+/// and nobody should wait twice.
+static LATELY: Mutex<Vec<(String, Instant, MediaInfo)>> = Mutex::new(Vec::new());
+const REMEMBERED: Duration = Duration::from_secs(600);
+const MOST_REMEMBERED: usize = 32;
+
+fn remembered(url: &str) -> Option<MediaInfo> {
+    let mut lately = lock(&LATELY);
+    lately.retain(|(_, since, _)| since.elapsed() < REMEMBERED);
+    let own = lately.iter().find(|(own, ..)| own == url);
+    own.map(|(.., info)| info.clone())
+}
+
+fn remember(url: &str, info: &MediaInfo) {
+    let mut lately = lock(&LATELY);
+    lately.retain(|(own, ..)| own != url);
+    if lately.len() == MOST_REMEMBERED {
+        lately.remove(0);
+    }
+    lately.push((url.to_owned(), Instant::now(), info.clone()));
+}
+
+/// Probes a web page URL with `yt-dlp --dump-single-json`, unless that was done a moment ago.
 ///
+/// See [`ask`].
+pub(crate) fn probe(
+    request: &Request,
+    data_dir: Option<&Path>,
+    http: &Arc<Http>,
+    runtime: &Handle,
+) -> Result<Option<MediaInfo>> {
+    if let Some(info) = remembered(&request.url) {
+        return Ok(Some(info));
+    }
+    let found = ask(request, data_dir, http, runtime)?;
+    if let Some(info) = &found {
+        remember(&request.url, info);
+    }
+    Ok(found)
+}
+
 /// Returns `Ok(None)` when `yt-dlp` is missing or reports that the URL is unsupported,
 /// allowing BloodLust to fall back cleanly to normal page handling.
-pub(crate) fn probe(
+fn ask(
     request: &Request,
     data_dir: Option<&Path>,
     http: &Arc<Http>,
@@ -655,6 +694,19 @@ mod tests {
             Some((512, Some(2048)))
         );
         assert_eq!(parse_progress_line("[download] 10.0%"), None);
+    }
+
+    #[test]
+    fn what_was_found_a_moment_ago_is_not_asked_for_again() {
+        let url = "https://example.org/remembered";
+        assert_eq!(remembered(url), None);
+        let info = MediaInfo {
+            title: "Carmilla".to_owned(),
+            formats: Vec::new(),
+        };
+        remember(url, &info);
+        assert_eq!(remembered(url), Some(info));
+        assert_eq!(remembered("https://example.org/another"), None);
     }
 
     #[test]

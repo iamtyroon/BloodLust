@@ -273,11 +273,11 @@ test("the bar over a video offers what plays there, and sends it", async () => {
 		return { answer, sent: heard.flatMap(({ body }) => body.offer.links.map(({ url, name, page }) => [url, name, page])) };
 	};
 	const blob = "blob:https://a.org/1";
-	assert.deepEqual((await run({ playing: film.url })).answer, [{ url: film.url, name: "film.mp4", size: "48.0 MB" }]);
-	assert.deepEqual((await run({ playing: blob })).answer, [{ url: stream.url, name: "master.m3u8", size: "" }]);
+	assert.deepEqual((await run({ playing: film.url })).answer, [{ url: film.url, name: "film.mp4", size: "48.0 MB", many: false }]);
+	assert.deepEqual((await run({ playing: blob })).answer, [{ url: stream.url, name: "master.m3u8", size: "", many: true }]);
 	// Two films may differ only after the question mark, and one may come from elsewhere.
 	const other = "https://cdn.org/film.mp4?t=2";
-	assert.deepEqual((await run({ playing: other })).answer, [{ url: other, name: "film.mp4", size: "" }]);
+	assert.deepEqual((await run({ playing: other })).answer, [{ url: other, name: "film.mp4", size: "", many: false }]);
 	for (const settings of [{ bar: false }, { key: "" }, { spared: ["a.org"] }, { spared: ["player.org"] }]) {
 		assert.deepEqual((await run({ playing: film.url }, { settings })).answer, []);
 	}
@@ -308,7 +308,7 @@ test("a page that puts its video together itself goes to BloodLust, if that can 
 		return { answer, offers: heard.filter(({ url }) => url.endsWith("/offer")).map(({ body }) => body.offer.links[0]) };
 	};
 	for (const page of [tab.url, "https://www.youtube.com/shorts/1", "https://a.org/film"]) {
-		assert.deepEqual((await run(page)).answer, [{ url: page, name: "", size: "" }]);
+		assert.deepEqual((await run(page)).answer, [{ url: page, name: "", size: "", many: true }]);
 		assert.deepEqual((await run(page, { pages: false })).answer, []);
 	}
 	assert.deepEqual((await run("https://www.youtube.com/")).answer, []);
@@ -320,4 +320,45 @@ test("a page that puts its video together itself goes to BloodLust, if that can 
 	// An account that loads videos may be locked, and there it needs none.
 	assert.deepEqual(await sent(tab.url), [tab.url, ["User-Agent"]]);
 	assert.deepEqual(await sent("https://a.org/film"), ["https://a.org/film", ["User-Agent", "Cookie"]]);
+});
+
+test("the bar lists every quality once, and the one that is picked goes along", async () => {
+	const tab = { id: 2, url: "https://a.org/watch", title: "The crypt" };
+	const kept = [
+		{ url: "https://cdn.org/master.m3u8", kind: "stream", size: null, name: "master.m3u8" },
+		{ url: "https://cdn.org/1080.m3u8", kind: "stream", size: null, name: "1080.m3u8" },
+	];
+	const FROM_PAGE = [
+		{ label: "Best quality (MP4)", size: 90_000_000 },
+		{ label: "1080p MP4", size: 90_000_000 },
+		{ label: "720p MP4", size: null },
+		{ label: "Audio only (MP3)", size: 4_000_000 },
+	];
+	const run = async (message, list, answers) => {
+		const api = browser();
+		api.storage.session.kept["found:2"] = list;
+		const offers = [];
+		const fetch = async (url, { body }) => {
+			if (url.endsWith("/qualities")) return answers ? Response.json(answers(JSON.parse(body).url)) : new Response("", { status: 503 });
+			if (url.endsWith("/offer")) offers.push(...JSON.parse(body).offer.links);
+			return url.endsWith("/offer") ? new Response(null, { status: 204 }) : Response.json({ pages: true });
+		};
+		start(api, fetch);
+		const answer = await new Promise((next) => api.runtime.onMessage.fire({ playing: "blob:https://a.org/1", page: tab.url, ...message }, { tab, url: tab.url }, next));
+		return { answer, offers };
+	};
+	const names = ({ answer }) => answer.map(({ name, size }) => [name, size]);
+	assert.deepEqual(names(await run({ look: true }, [], () => FROM_PAGE)), [
+		["Best quality (MP4)", "90.0 MB"],
+		["1080p MP4", "90.0 MB"],
+		["720p MP4", ""],
+		["Audio only (MP3)", "4.0 MB"],
+	]);
+	// The page has loaded the list of all and one of them, and a stream has no other kinds of file.
+	const streams = await run({ look: true }, kept, (url) => (url.endsWith("master.m3u8") ? FROM_PAGE : [FROM_PAGE[0]]));
+	assert.deepEqual(names(streams), [["1080p", "90.0 MB"], ["720p", ""]]);
+	assert.deepEqual(names(await run({ look: true }, kept)), []);
+
+	const { offers } = await run({ take: tab.url, quality: "720p MP4" }, []);
+	assert.deepEqual([offers[0].url, offers[0].quality], [tab.url, "720p MP4"]);
 });

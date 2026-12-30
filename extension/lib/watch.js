@@ -2,7 +2,7 @@
 // play. It is put to sleep whenever nothing happens, so whatever has to last is in the storage.
 
 import { Door, DoorError, inWords } from "./door.js";
-import { bare, behind, Found, isPlaylist, media, wish } from "./found.js";
+import { bare, behind, Found, hasQualities, isPlaylist, media, qualitiesOf, wish } from "./found.js";
 import { usable, withSecrets } from "./links.js";
 import { linksOnPage } from "./page.js";
 import { hostOf, isSpared, isWithoutAccount, mayShowVideo, staysFor } from "./rules.js";
@@ -12,6 +12,8 @@ import { size } from "./words.js";
 /** A click with the key held is for a download that begins this soon. */
 const HELD_FOR = 5000;
 const MOST_POSTED = 50;
+/** Streams of one page that are asked for their qualities at once. */
+const MOST_ASKED = 4;
 const EVERYWHERE = ["http://*/*", "https://*/*"];
 const NOWHERE = "The page keeps this in its own memory. What it has loaded is behind the button of BloodLust in the browser.";
 const PICTURE = "The page keeps this picture in its own memory, where BloodLust cannot reach it.";
@@ -38,7 +40,7 @@ export function start(api, fetch = undefined) {
 	api.runtime.onMessage.addListener((message, sender, answer) => {
 		if (message?.held) heldUntil = Date.now() + HELD_FOR;
 		if (typeof message?.playing !== "string") return undefined;
-		const words = message.take ? takeForBar(message, sender) : showInBar(message, sender);
+		const words = message.take ? takeForBar(message, sender) : message.look ? lookForBar(message, sender) : showInBar(message, sender);
 		words.then(answer, () => answer());
 		// The answer comes later.
 		return true;
@@ -106,17 +108,38 @@ export function start(api, fetch = undefined) {
 	};
 	const showInBar = async (message, sender) => {
 		const list = await played(message, sender);
-		return list.map((one) => ({ url: one.url, name: one.name, size: one.size === null ? "" : size(one.size) }));
+		return list.map((one) => ({ url: one.url, name: one.name, size: one.size === null ? "" : size(one.size), many: hasQualities(one) }));
 	};
-	/** Empty when BloodLust has it, or the words for why not. */
-	const takeForBar = async (message, sender) => {
-		const one = (await played(message, sender)).find(({ url }) => bare(url) === bare(message.take));
-		if (!one) return "The page plays something else by now.";
+	/** What a person can choose from, as `{ url, name, size, quality }`. A file is what it is. */
+	const lookForBar = async (message, sender) => {
+		const settings = await load(api);
+		const door = new Door(settings, fetch);
+		const list = await played(message, sender);
+		const rows = await Promise.all(
+			list.slice(0, MOST_ASKED).map(async (one) => {
+				if (!hasQualities(one)) return [{ url: one.url, name: one.name, size: one.size === null ? "" : size(one.size), quality: "" }];
+				const [link] = await linksFor(one, sender);
+				const all = await door.qualities(link).catch(() => []);
+				return qualitiesOf(one, all ?? []).map(({ label, size: bytes }) => ({ url: one.url, name: label, size: bytes ? size(bytes) : "", quality: label }));
+			}),
+		);
+		// A page often loads the list of all qualities and then one of them by itself.
+		const seen = new Set();
+		return rows.flat().filter(({ name, quality }) => !quality || (!seen.has(name) && seen.add(name)));
+	};
+	const linksFor = async (one, sender) => {
 		const links = await withSecrets(api, [wish(one, sender.tab.title)], {
 			page: sender.url,
 			storeId: await storeOf(api, sender.tab),
 		});
 		if (isWithoutAccount(one.url)) for (const link of links) link.headers = link.headers.filter(({ name }) => name !== "Cookie");
+		return links;
+	};
+	/** Empty when BloodLust has it, or the words for why not. */
+	const takeForBar = async (message, sender) => {
+		const one = (await played(message, sender)).find(({ url }) => bare(url) === bare(message.take));
+		if (!one) return "The page plays something else by now.";
+		const links = (await linksFor(one, sender)).map((link) => ({ ...link, quality: String(message.quality ?? "") }));
 		const trouble = await offer(await load(api), links);
 		if (trouble) await mark(api, trouble);
 		return trouble ?? "";

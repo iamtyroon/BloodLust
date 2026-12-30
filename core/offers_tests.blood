@@ -6,7 +6,7 @@ priv const COOKIE: str = "secret=1"
 /// One link, as an extension sends it.
 priv fn from_browser(url: str, name: str) -> Offer {
     let headers: Vec<Header> = [Header { name: "Cookie", value: COOKIE.clone() }]
-    Offer { via: .Browser, links: [Link { url: url.clone(), name: name.clone(), page: "https://a.org/", headers }], ..one_link("") }
+    Offer { via: .Browser, links: [Link { url: url.clone(), name: name.clone(), page: "https://a.org/", headers, quality: "" }], ..one_link("") }
 }
 
 test "a link from the browser is asked for as it is, whatever is in it" {
@@ -92,7 +92,7 @@ test "a link in the dialog that comes again from the browser takes over what is 
         assert w.window.draft is .Some(d) && d.items.len() == 1 && d.text == url
         assert w.window.draft is .Some(d) && d.items[0].fault is .None && d.items[0].chosen && d.items[0].size == .Some(1_000)
         // The same once more, with less than is known: nothing is lost, and nobody is asked.
-        w.send(.Offer { value: Offer { quiet: false, links: [Link { url: url.clone(), name: "", page: "", headers: [] }], ..one_link(url) } })
+        w.send(.Offer { value: Offer { quiet: false, links: [Link { url: url.clone(), name: "", page: "", headers: [], quality: "" }], ..one_link(url) } })
         assert w.window.draft is .Some(d) && d.text == url && !(w.calls.any { c => c.1 is .Look { .. } })
         w.send(.AcceptDraft { start: .Later })
         let d = w.shown(1)
@@ -157,4 +157,12 @@ test "how many links were left out is said" {
         o.send(.Offer { value: Offer { quiet: false, ..one_link(text) } })
         assert o.window.draft is .Some(d) && d.chosen == 2_000 && d.problem == words
     }
+}
+
+test "a quality that was picked in the browser is found in any list" {
+    let page: Vec<str> = ["Best quality (MP4)", "1080p MP4", "720p MP4", "Audio only (MP3)"]
+    assert quality_at(page, "720p MP4") == .Some(2) && quality_at(page, "720p") == .Some(2)
+    assert quality_at(page, "Audio only (MP3)") == .Some(3)
+    assert quality_at(["1080p", "720p"], "720p MP4") == .Some(1)
+    assert quality_at(page, "") == .None && quality_at(page, "360p") == .None && quality_at(page, "Best sound") == .None
 }

@@ -2,6 +2,8 @@
 
 /** Long enough for a busy computer, and short enough for a person who waits. */
 const PATIENCE = 4000;
+/** A site has to be asked for the qualities of a video, and some take their time. */
+const LONG_PATIENCE = 60000;
 
 /**
  * `away`: nobody is there. `late`: it does not answer in time. `unsure`: the same, and it may have
@@ -29,6 +31,11 @@ export class Door {
 		});
 	}
 
+	/** What there is of a video, as `{ label, size }`, the best first. */
+	qualities(link) {
+		return this.#ask("POST", "/qualities", link, LONG_PATIENCE);
+	}
+
 	/** Who is there, and whether it loads the videos of pages. */
 	hello() {
 		return this.#ask("GET", "/");
@@ -53,7 +60,7 @@ export class Door {
 		return this.#ask("POST", "/show");
 	}
 
-	async #ask(method, path, body) {
+	async #ask(method, path, body, patience = PATIENCE) {
 		const headers = { Authorization: `Bearer ${this.key}` };
 		if (body) headers["Content-Type"] = "application/json";
 		let answer;
@@ -63,7 +70,7 @@ export class Door {
 				method,
 				headers,
 				body: body && JSON.stringify(body),
-				signal: AbortSignal.timeout(PATIENCE),
+				signal: AbortSignal.timeout(patience),
 				cache: "no-store",
 				credentials: "omit",
 			});
