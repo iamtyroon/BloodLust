@@ -166,3 +166,24 @@ test "a quality that was picked in the browser is found in any list" {
     assert quality_at(["1080p", "720p"], "720p MP4") == .Some(1)
     assert quality_at(page, "") == .None && quality_at(page, "360p") == .None && quality_at(page, "Best sound") == .None
 }
+
+test "a stream that keeps its sound apart is put together, or loaded as it is where nobody can" {
+    let url = "https://a.org/s.m3u8"
+    let body = "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",URI=\"a.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=1920x1080,AUDIO=\"a\"\n1.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=1280x720,AUDIO=\"a\"\n2.m3u8\n"
+    for can in [true, false] {
+        let w = World.new(2)
+        w.web.insert(url.clone(), Served { size: 0, media: "application/x-mpegurl", body: body.clone() })
+        if can {
+            let formats = [MediaFormat { label: "$lines MP4", selector: lines.clone(), ext: "mp4", size: .None, audio_only: false } for lines in ["1080p", "720p"]]
+            w.media.insert(url.clone(), MediaInfo { title: "The crypt", formats })
+        }
+        w.open()
+        let offer = from_browser(url, "")
+        offer.links[0].quality = "720p"
+        w.send(.Offer { value: Offer { quiet: false, ..offer } })
+        w.rest()
+        assert w.window.draft is .Some(d) && d.items[0].variant == 1 && !d.items[0].looking && d.items[0].fault is .None
+        assert w.window.draft is .Some(s) && (s.items[0].kind is .File) == can && s.items[0].name.ends_with(if can { ".mp4" } else { ".ts" })
+        assert w.window.draft is .Some(v) && v.items[0].variants[1].contains("without sound") != can && w.wrong == ""
+    }
+}

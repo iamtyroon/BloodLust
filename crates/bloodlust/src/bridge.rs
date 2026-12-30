@@ -152,6 +152,17 @@ impl Bridge {
             return;
         };
         let request = request_of(link);
+        if is_playlist(&request.url) {
+            // The list that the browser has played says it all, and faster than anybody else.
+            let limit = MOST_OF_A_LIST;
+            host.call(HostCall::Text { request, limit }, move |reply| {
+                answer.send(match reply {
+                    HostReply::Text { body, .. } => lines_of(&body),
+                    _ => Vec::new(),
+                });
+            });
+            return;
+        }
         host.call(HostCall::ProbeMedia { request }, move |reply| {
             let formats = match reply {
                 HostReply::Media(info) => info.formats,
@@ -262,6 +273,34 @@ impl Live {
 }
 
 /// What the browser would have sent for this link.
+/// The core reads the same list again, and with more care, before anything is loaded.
+const MOST_OF_A_LIST: u64 = 1024 * 1024;
+
+fn is_playlist(url: &str) -> bool {
+    let path = url.split(['?', '#']).next().unwrap_or_default();
+    path.to_ascii_lowercase().ends_with(".m3u8")
+}
+
+/// The qualities in the list of a stream, the best first. None when it has only one.
+fn lines_of(list: &str) -> Vec<Quality> {
+    let mut all: Vec<u32> = list
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("#EXT-X-STREAM-INF:"))
+        .filter_map(|line| line.split_once("RESOLUTION="))
+        .filter_map(|(_, size)| {
+            let (_, height) = size.split(',').next()?.split_once('x')?;
+            height.trim().parse().ok()
+        })
+        .collect();
+    all.sort_unstable_by(|one, other| other.cmp(one));
+    all.dedup();
+    let named = |height| Quality {
+        label: format!("{height}p"),
+        size: None,
+    };
+    all.into_iter().map(named).collect()
+}
+
 fn request_of(link: Link) -> Request {
     let is_agent = |own: &Header| own.name.eq_ignore_ascii_case("user-agent");
     let (agent, headers): (Vec<Header>, Vec<Header>) = link.headers.into_iter().partition(is_agent);
@@ -366,6 +405,20 @@ mod tests {
         });
         let items = Mutex::default();
         (Inbox { items, wake }, woken)
+    }
+
+    #[test]
+    fn the_qualities_of_a_stream_are_read_from_its_list() {
+        let list = "#EXTM3U\r\n\
+            #EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1280x720,CODECS=\"avc1,mp4a\"\r\na.m3u8\r\n\
+            #EXT-X-STREAM-INF:BANDWIDTH=3,RESOLUTION=1920x1080\r\nb.m3u8\r\n\
+            #EXT-X-STREAM-INF:BANDWIDTH=2,RESOLUTION=1280x720\r\nc.m3u8\r\n\
+            #EXT-X-STREAM-INF:BANDWIDTH=1\r\nd.m3u8\r\n";
+        let labels: Vec<String> = lines_of(list).into_iter().map(|own| own.label).collect();
+        assert_eq!(labels, ["1080p", "720p"]);
+        assert!(lines_of("#EXTM3U\n#EXTINF:4,\na.ts\n").is_empty());
+        assert!(is_playlist("https://a.org/Master.M3U8?key=1"));
+        assert!(!is_playlist("https://a.org/film.mp4?from=a.m3u8"));
     }
 
     #[test]

@@ -81,6 +81,8 @@ pub struct World {
     /// Of a hundred things, how many go wrong.
     trouble: u64 = 0
     web: Map<str, Served> = Map.new()
+    /// What `yt-dlp` knows of an address.
+    media: Map<str, MediaInfo> = Map.new()
     /// No time passes and no lane goes on, but for a test that says so.
     frozen: bool = false
     /// How much comes at once, at most.
@@ -438,7 +440,7 @@ pub fn World.answer(mut w: World, move call: HostCall) -> HostReply {
             if a.status >= 400 { return .Failed(trouble_with(.Status, .Some(a.clone()))) }
             .Answer(if wants_all(request, a) { Answer { status: 200, ranges: false, ..a } } else { a })
         }
-        .ProbeMedia { .. } => .Done
+        .ProbeMedia { request } => if w.media.get_view(request.url) is .Some(m) { .Media(MediaInfo { title: m.title.clone(), formats: [f.clone() for f in m.formats] }) } else { .Done }
         .Text { request, .. } => {
             if w.is_unlucky() { return .Failed(trouble_with(.Silence, .None)) }
             let a = w.answer_of(request.url)

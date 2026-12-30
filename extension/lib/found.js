@@ -59,9 +59,14 @@ export function behind(list, src) {
 	return [known ?? { url: src, kind: isPlaylist(src) ? "stream" : "video", size: null, name: fileName(new URL(src).pathname) }];
 }
 
-/** The subtitles in a list, without the pieces of a stream: those only differ in their numbers. */
-export function texts(list) {
-	const all = list.filter(({ kind }) => kind === "text");
+/** The subtitles in a list, without the pieces of a stream. */
+export const texts = (list) => whole(list.filter(({ kind }) => kind === "text"));
+
+/** The films and the music that a page has loaded to put them together itself. */
+export const loaded = (list) => whole(list.filter(({ kind }) => kind === "video" || kind === "audio"));
+
+/** Without the pieces of a stream: those only differ in their numbers. */
+function whole(all) {
 	const alike = ({ url }) => bare(url).replace(/\d+/g, "0");
 	return all.filter((one) => all.filter((other) => alike(other) === alike(one)).length <= MOST_ALIKE);
 }
@@ -79,7 +84,7 @@ export function qualitiesOf({ kind, url }, all) {
 }
 
 /** The title of the page says more than `master.m3u8`. */
-export const wish = ({ url, kind, name }, title) => ({ url, name: kind === "stream" ? title : name });
+export const wish = ({ url, kind, name, sent }, title) => ({ url, name: kind === "stream" ? title : name, sent });
 
 /**
  * The list with one more, or the same list when nothing is new. Addresses that only differ after

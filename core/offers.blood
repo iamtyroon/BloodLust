@@ -52,6 +52,8 @@ priv struct Candidate {
     turn: u32 = 0
     answer: Option<Answer> = .None
     qualities: Vec<Variant> = []
+    /// The same while `yt-dlp` is asked whether it can put picture and sound together.
+    apart: Vec<Variant> = []
     /// Selectable formats returned by `yt-dlp` for a web media page.
     media: Vec<MediaFormat> = []
     media_title: str = ""
@@ -387,12 +389,14 @@ pub fn Engine.draft_answered(mut e: Engine, key: u32, turn: u32, move reply: Hos
         match move reply {
             .Answer(a) => e.draft_looked(mut d, i, move a)
             .Media(info) => {
+                if !(info.formats.is_empty() && d.items[i].keeps_apart()) { d.items[i].read_media(move info) }
                 d.items[i].probing_media = false
-                d.items[i].read_media(move info)
                 e.refit(mut d)
             }
             .Done => {
-                if d.items[i].probing_media {
+                if d.items[i].keeps_apart() {
+                    e.refit(mut d)
+                } else if d.items[i].probing_media {
                     d.items[i].probing_media = false
                     d.items[i].media = []
                     d.items[i].media_title = ""
@@ -404,13 +408,22 @@ pub fn Engine.draft_answered(mut e: Engine, key: u32, turn: u32, move reply: Hos
                 }
             }
             .Text { answer, body } => {
-                d.items[i].read_qualities(try read_playlist(body, answer.url))
-                e.refit(mut d)
+                let read = try read_playlist(body, answer.url)
+                d.items[i].apart = if read is .Ok(.Variants(all)) && all.any({ v => v.silent }) { all.clone() } else { [] }
+                if d.items[i].apart.is_empty() {
+                    d.items[i].read_qualities(move read)
+                    e.refit(mut d)
+                } else {
+                    d.items[i].probing_media = true
+                    e.ask_media(d, i)
+                }
             }
             .Failed(trouble) => {
-                d.items[i].probing_media = false
-                let (fault, verdict) = judge(trouble, false)
-                d.items[i].is_known(.Some(fault), !(verdict is .Final))
+                if d.items[i].keeps_apart() { e.refit(mut d) } else {
+                    d.items[i].probing_media = false
+                    let (fault, verdict) = judge(trouble, false)
+                    d.items[i].is_known(.Some(fault), !(verdict is .Final))
+                }
             }
             _ => {
                 d.items[i].probing_media = false
@@ -473,6 +486,8 @@ priv fn Candidate.read_media(mut c: Candidate, move info: MediaInfo) {
     }
     let prev: Option<MediaFormat> = if c.item.variant.to_u64() < c.media.len() { .Some(c.media[c.item.variant.to_u64()].clone()) } else { .None }
     c.media_title = info.title
+    c.apart = []
+    c.qualities = []
     c.item.variants = [f.label.clone() for f in info.formats]
     c.media = move info.formats
     if prev is .Some(old) {
@@ -516,6 +531,14 @@ priv fn Candidate.apply_media_variant(mut c: Candidate) {
         let full = if f.ext.is_empty() { base } else { "$base.${f.ext}" }
         c.item.name = clean_name(full)
     }
+}
+
+/// Nobody can put the picture and the sound of this stream together, so there is what there was.
+priv fn Candidate.keeps_apart(mut c: Candidate) -> bool {
+    if !c.probing_media || c.apart.is_empty() { return false }
+    c.probing_media = false
+    c.read_qualities(.Ok(.Variants(std.mem.replace(mut c.apart, []))))
+    true
 }
 
 priv fn Candidate.read_qualities(mut c: Candidate, move read: Result<Playlist, NoPlaylist>) {

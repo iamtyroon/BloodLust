@@ -370,3 +370,36 @@ test("the bar lists every quality once, and the one that is picked goes along", 
 	const { offers } = await run({ take: tab.url, quality: "720p MP4" }, []);
 	assert.deepEqual([offers[0].url, offers[0].quality], [tab.url, "720p MP4"]);
 });
+
+test("what the browser has sent for a stream is sent once more, and nothing that was for one question", async () => {
+	const api = browser({ settings: { bar: true } });
+	const { heard, fetch } = door(204);
+	start(api, fetch);
+	const url = "https://cdn.org/live/master.m3u8";
+	const requestHeaders = Object.entries({
+		Host: "cdn.org", "User-Agent": "Zen", Referer: "https://player.org/", Origin: "https://player.org", Cookie: "seen=1",
+		"X-Token": "abc", Range: "bytes=0-", "Accept-Encoding": "br", "Sec-Fetch-Mode": "cors", "If-None-Match": "x",
+	}).map(([name, value]) => ({ name, value }));
+	await api.webRequest.onSendHeaders.fire({ tabId: 1, requestId: "5", url, requestHeaders });
+	await api.webRequest.onResponseStarted.fire({ tabId: 1, requestId: "5", url, statusCode: 200, responseHeaders: [] });
+	await new Promise((next) => setTimeout(next, 20));
+	const tab = { id: 1, url: "https://a.org/film", title: "The crypt" };
+	const answer = await new Promise((next) => api.runtime.onMessage.fire({ playing: "blob:https://a.org/1", page: tab.url, take: url }, { tab, url: tab.url }, next));
+	assert.equal(answer, "");
+	const [link] = heard.at(-1).body.offer.links;
+	assert.equal(link.page, "https://player.org/");
+	const kept = Object.fromEntries(link.headers.map(({ name, value }) => [name, value]));
+	assert.deepEqual(kept, { "User-Agent": "Zen", Origin: "https://player.org", Cookie: "seen=1", "X-Token": "abc" });
+});
+
+test("a film that a page puts together itself is found by its files, but not by its pieces", async () => {
+	const api = browser({ settings: { bar: true } });
+	start(api, door(204).fetch);
+	const heads = [{ name: "Content-Type", value: "video/mp4" }, { name: "Content-Length", value: "9000000" }];
+	for (const name of ["film.mp4", "p1.mp4", "p2.mp4", "p3.mp4", "p4.mp4"])
+		await api.webRequest.onResponseStarted.fire({ tabId: 1, requestId: name, url: `https://cdn.org/${name}`, statusCode: 200, responseHeaders: heads });
+	await new Promise((next) => setTimeout(next, 20));
+	const tab = { id: 1, url: "https://a.org/film", title: "The crypt" };
+	const answer = await new Promise((next) => api.runtime.onMessage.fire({ playing: "blob:https://a.org/1", page: tab.url }, { tab, url: tab.url }, next));
+	assert.deepEqual(answer.map(({ name }) => name), ["film.mp4"]);
+});

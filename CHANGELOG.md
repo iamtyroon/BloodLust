@@ -9,6 +9,8 @@ Browser:
 - On Windows the question about a new download shows above the browser, and not behind it.
 - The bar over a video lists every quality with its size, and sends the one that is picked.
 - MPEG-DASH streams of a page are found, too.
+- What the browser has loaded comes first: BloodLust asks for it with the same headers, reads the list of a stream itself, and finds files that a page puts together.
+- Streams that keep their sound apart are saved with it.
 - Subtitles of a video are put into it, where a player can turn them on, and can be saved as SRT files.
 
 Windows:
