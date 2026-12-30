@@ -414,9 +414,11 @@ mod tests {
             #EXT-X-STREAM-INF:BANDWIDTH=3,RESOLUTION=1920x1080\r\nb.m3u8\r\n\
             #EXT-X-STREAM-INF:BANDWIDTH=2,RESOLUTION=1280x720\r\nc.m3u8\r\n\
             #EXT-X-STREAM-INF:BANDWIDTH=1\r\nd.m3u8\r\n";
-        let labels: Vec<String> = lines_of(list).into_iter().map(|own| own.label).collect();
-        assert_eq!(labels, ["1080p", "720p"]);
-        assert!(lines_of("#EXTM3U\n#EXTINF:4,\na.ts\n").is_empty());
+        let labels = |list: &str| -> Vec<String> {
+            lines_of(list).into_iter().map(|own| own.label).collect()
+        };
+        assert_eq!(labels(list), ["1080p", "720p"]);
+        assert_eq!(labels("#EXTM3U\n#EXTINF:4,\na.ts\n"), [""; 0]);
         assert!(is_playlist("https://a.org/Master.M3U8?key=1"));
         assert!(!is_playlist("https://a.org/film.mp4?from=a.m3u8"));
     }
