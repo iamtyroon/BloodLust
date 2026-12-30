@@ -427,7 +427,6 @@ priv fn Engine.leave(mut e: Engine, answers: bool) {
     let ids = [r.id for r in e.runs]
     for id in ids { e.put_back(id) }
     e.forget_undo()
-    if e.settings.downloads.quota > 0 { e.saving_realm.wanted = true }
     e.out.push(.Stop { work: STOP_ALL })
 }
 
@@ -445,6 +444,8 @@ pub fn Engine.last_jobs(mut e: Engine) -> Vec<Job> {
     e.out.clear()
     // The veins did not close these in time.
     for id in [item.view.id for item in e.parting] { e.part_with(id) }
+    // The veins have counted on until now.
+    if e.settings.downloads.quota > 0 { e.saving_realm.wanted = true }
     // Nothing waits for its time any more.
     e.saving_log = Saving { wanted: e.saving_log.wanted }
     e.saving_settings = Saving { wanted: e.saving_settings.wanted }

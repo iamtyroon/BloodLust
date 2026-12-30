@@ -294,11 +294,10 @@ pub fn World.check(mut w: World) {
 }
 
 pub fn World.count_places(mut w: World, queue: u64, places: u32) {
-    // With the data limit reached, a free place is no reason to start.
-    if w.e.quota_is_used() { return }
     let runs = w.e.runs.count { r => r.queue == queue }
     if runs > std.num.max(places.to_u64(), w.taken.get_cloned(queue) ?? 0) { w.blame("$runs run in queue $queue, which has $places places") }
-    let may_start = w.e.leave_at is .None && w.e.network_known()
+    // With the data limit reached, a free place is no reason to start.
+    let may_start = w.e.leave_at is .None && w.e.network_known() && !w.e.quota_is_used()
     if may_start && runs < places.to_u64() && w.e.list.next_waiting(queue) is .Some(id) { w.blame("$id waits in queue $queue, where only $runs of $places places are taken") }
     w.taken.insert(queue, runs)
 }

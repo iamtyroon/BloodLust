@@ -43,7 +43,7 @@ pub fn Engine.keep_quota(mut e: Engine) {
         e.quota.told = false
         return
     }
-    for id in [r.id for r in e.runs if r.goal is .None] {
+    for id in [r.id for r in e.runs if r.goal is .None && !r.is_whole()] {
         if e.list.view(id) is .Some(item) && (item.view.status is .Preparing || item.view.status is .Running) { e.put_back(id) }
     }
     if e.quota.told { return }
@@ -52,6 +52,11 @@ pub fn Engine.keep_quota(mut e: Engine) {
     // It has to wake up when the time is over.
     e.clock.due = 0
     e.tell_quota()
+}
+
+/// Whether all its bytes are here, and only the rest of the work is left.
+pub fn Run.is_whole(r: Run) -> bool {
+    r.phase is .Fetch && if r.stream is .Some(s) { s.is_whole() } else { r.plan.is_whole() }
 }
 
 /// Whoever starts something learns why it waits.

@@ -51,6 +51,49 @@ test "the data limit holds after a start, and a higher one lets everything go on
     }
 }
 
+test "a file that has all its bytes gets its name, also when they were the last ones of the limit" {
+    for seed in 0..20u64 {
+        let w = World.with(seed, Served { size: 300_000 })
+        w.gulp = 10_000
+        w.set_quota(300_000, 5)
+        let from = w.now.ms
+        w.send(.Offer { value: one_link(X) })
+        w.until("the file") { w => w.shown(1).status is .Finished }
+        assert w.now.ms - from < 3_600_000 && w.e.realm.counted == 300_000 && w.wrong == ""
+    }
+}
+
+test "every byte of a stream counts, and with all pieces here it is put together" {
+    for seed in 0..20u64 {
+        let list = std.text.join(["#EXTINF:4,\n$n.ts" for n in 0..6u64], "\n")
+        let w = World.new(seed)
+        w.web.insert("https://a.org/s.m3u8", Served { size: 0, media: "application/x-mpegurl", body: "#EXTM3U\n$list\n#EXT-X-ENDLIST\n" })
+        for n in 0..6u64 { w.web.insert("https://a.org/$n.ts", Served { size: 50_000 }) }
+        w.open()
+        w.set_quota(400_000, 5)
+        let from = w.now.ms
+        w.send(.Offer { value: Offer { links: [Link { url: "https://a.org/s.m3u8", name: "", page: "", headers: [] }], ..one_link("") } })
+        // The limit is reached when only the rest of the work is left.
+        w.until("all pieces") { w => w.e.runs.any { r => r.is_whole() } }
+        assert w.e.realm.counted == 300_000
+        w.set_quota(300_000, 5)
+        w.until("the film") { w => w.shown(1).status is .Finished }
+        assert w.now.ms - from < 3_600_000 && w.wrong == ""
+    }
+}
+
+test "what was counted until the end is on the disk after it" {
+    for seed in 0..10u64 {
+        let w = World.with(seed, Served { size: 3_000_000 })
+        w.gulp = 10_000
+        w.set_quota(2_000_000, 720)
+        w.send(.Offer { value: one_link(X) })
+        w.until("some of it") { w => w.e.realm.counted > 200_000 }
+        w.quit()
+        assert counted_in(w.saved_realm) == w.e.realm.counted && w.wrong == ""
+    }
+}
+
 test "how long it takes is said in hours and minutes" {
     assert wait_words(1) == "1 min" && wait_words(3_540_001) == "1 h" && wait_words(12_000_000) == "3 h 20 min"
 }
