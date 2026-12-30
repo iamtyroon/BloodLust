@@ -11,6 +11,8 @@
 	/** Between two questions about the same video, in case its stream is not known yet. */
 	const PAUSE = 1000;
 	const GAP = 12;
+	/** How BloodLust names subtitles: the language, and whether a machine has written them. */
+	const SUBTITLES = /^Subtitles \(([\w-]+)(.*)\)$/;
 	const DROP = "M8 1C9.600 6.200 14 8.600 14 13A6 6 0 0 1 2 13C2 8.600 6.400 6.200 8 1Z";
 	/** The colours are those of `look.css`, which a page cannot see. */
 	const LOOK = `
@@ -60,6 +62,7 @@
 		.list { position: relative; max-height: 292px; overflow-y: auto; border-top: 1px solid #2b231f; scrollbar-width: thin; }
 		.list button { width: 100%; min-height: 32px; font-weight: 400; justify-content: space-between; }
 		.list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+		.list p { margin: 0; padding: 8px 12px 2px; border-top: 1px solid #2b231f; color: #b8a998; font-size: 13px; font-weight: 400; }
 		[hidden] { display: none; }`;
 
 	const played = new Set();
@@ -189,14 +192,21 @@
 		};
 		let rows = choices;
 		const fill = () => {
-			const made = rows.map((one) => {
+			const made = (all) => all.map((one) => {
 				const row = element("button");
-				row.title = one.quality ? one.name : one.url;
-				row.append(element("span", "", one.name), element("small", "", one.size));
+				const name = inWords(one.name);
+				row.title = one.quality ? name : one.url;
+				row.append(element("span", "", name), element("small", "", one.size));
 				press(row, () => send(one));
 				return row;
 			});
-			list.replaceChildren(...made);
+			const isText = ({ name, text }) => text || SUBTITLES.test(name);
+			const texts = rows.filter(isText);
+			list.replaceChildren(...made(rows.filter((one) => !isText(one))));
+			if (texts.length === 0) return;
+			// Those that a person wrote are in the film already.
+			const inside = texts.some(({ name }) => SUBTITLES.test(name) && !name.includes("automatic"));
+			list.append(element("p", "", inside ? "Subtitles, also inside the video" : "Subtitles"), ...made(texts));
 		};
 		fill();
 		/** Asks once which qualities there are. It begins when the pointer comes near, so that the list is there sooner. */
@@ -241,6 +251,17 @@
 		root.append(element("style", "", LOOK), bar);
 		document.documentElement.append(host);
 		return { host, root, isBusy: () => bar.busy };
+	}
+
+	/** `Subtitles (de)` is `German`, in the language of the browser. */
+	function inWords(name) {
+		const [, code, rest] = name.match(SUBTITLES) ?? [];
+		if (!code) return name;
+		try {
+			return `${new Intl.DisplayNames(undefined, { type: "language" }).of(code.replaceAll("_", "-"))}${rest}`;
+		} catch {
+			return `${code}${rest}`;
+		}
 	}
 
 	function element(kind, name = "", text = "") {

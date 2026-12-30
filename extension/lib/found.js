@@ -8,6 +8,12 @@ const DASH = "application/dash+xml";
 /** Pieces of streams. The list they belong to is what is wanted. */
 const PIECES = /^video\/(mp2t|iso\.segment)$/;
 const PIECE_ENDINGS = /\.(ts|m4s|m4f|cmfv|cmfa|aac|vtt|key)$/;
+/** Subtitles that a page loads as files. */
+const TEXTS = /^(text\/vtt|application\/x-subrip|text\/srt)$/;
+const TEXT_ENDINGS = /\.(srt|vtt|ass|ssa)$/;
+/** A stream may have its subtitles in hundreds of pieces. */
+const MOST_TEXTS = 40;
+const MOST_ALIKE = 3;
 /** Sounds of buttons and the like. */
 const SMALLEST = 100_000;
 const MOST = 50;
@@ -23,11 +29,12 @@ export function media({ url, statusCode, responseHeaders = [] }) {
 	const path = new URL(url).pathname;
 	const name = fileName(path);
 	if (STREAMS.test(type) || type === DASH || isPlaylist(url)) return { url, kind: "stream", size: null, name };
-	const kind = type.match(/^(video|audio)\//)?.[1];
-	if (!kind || PIECES.test(type) || PIECE_ENDINGS.test(path.toLowerCase())) return undefined;
+	const text = TEXTS.test(type) || TEXT_ENDINGS.test(path.toLowerCase());
+	const kind = text ? "text" : type.match(/^(video|audio)\//)?.[1];
+	if (!kind || (!text && (PIECES.test(type) || PIECE_ENDINGS.test(path.toLowerCase())))) return undefined;
 	const whole = header("content-range").match(/\/(\d+)$/)?.[1] ?? header("content-length");
 	const size = whole ? Number(whole) : null;
-	return size !== null && size < SMALLEST ? undefined : { url, kind, size, name };
+	return !text && size !== null && size < SMALLEST ? undefined : { url, kind, size, name };
 }
 
 function fileName(path) {
@@ -52,6 +59,13 @@ export function behind(list, src) {
 	return [known ?? { url: src, kind: isPlaylist(src) ? "stream" : "video", size: null, name: fileName(new URL(src).pathname) }];
 }
 
+/** The subtitles in a list, without the pieces of a stream: those only differ in their numbers. */
+export function texts(list) {
+	const all = list.filter(({ kind }) => kind === "text");
+	const alike = ({ url }) => bare(url).replace(/\d+/g, "0");
+	return all.filter((one) => all.filter((other) => alike(other) === alike(one)).length <= MOST_ALIKE);
+}
+
 /** Whether there may be several of it. */
 export const hasQualities = ({ kind }) => kind === "stream" || kind === "page";
 
@@ -74,7 +88,8 @@ export const wish = ({ url, kind, name }, title) => ({ url, name: kind === "stre
 export function withFound(list, one) {
 	const at = list.findIndex((other) => bare(other.url) === bare(one.url));
 	if (at >= 0) return list[at].url === one.url ? list : list.with(at, one);
-	return list.length < MOST ? [...list, one] : list;
+	if (one.kind === "text") return list.filter(({ kind }) => kind === "text").length < MOST_TEXTS ? [...list, one] : list;
+	return list.filter(({ kind }) => kind !== "text").length < MOST ? [...list, one] : list;
 }
 
 /** What each tab has played, for as long as the browser runs. */

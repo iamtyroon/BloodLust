@@ -2,7 +2,7 @@
 // play. It is put to sleep whenever nothing happens, so whatever has to last is in the storage.
 
 import { Door, DoorError, inWords } from "./door.js";
-import { bare, behind, Found, hasQualities, isPlaylist, media, qualitiesOf, wish } from "./found.js";
+import { bare, behind, Found, hasQualities, isPlaylist, media, qualitiesOf, texts, wish } from "./found.js";
 import { usable, withSecrets } from "./links.js";
 import { linksOnPage } from "./page.js";
 import { hostOf, isSpared, isWithoutAccount, mayShowVideo, staysFor } from "./rules.js";
@@ -108,7 +108,13 @@ export function start(api, fetch = undefined) {
 	};
 	const showInBar = async (message, sender) => {
 		const list = await played(message, sender);
-		return list.map((one) => ({ url: one.url, name: one.name, size: one.size === null ? "" : size(one.size), many: hasQualities(one) }));
+		const extra = list.length > 0 && (await textsOf(sender)).length > 0;
+		return list.map((one) => ({ url: one.url, name: one.name, size: one.size === null ? "" : size(one.size), many: extra || hasQualities(one) }));
+	};
+	/** Subtitles that the page has loaded as files. */
+	const textsOf = async ({ tab }) => {
+		const { spared } = await load(api);
+		return texts(await found.of(tab.id)).filter((one) => !isSpared([hostOf(one.url)], spared));
 	};
 	/** What a person can choose from, as `{ url, name, size, quality }`. A file is what it is. */
 	const lookForBar = async (message, sender) => {
@@ -125,7 +131,11 @@ export function start(api, fetch = undefined) {
 		);
 		// A page often loads the list of all qualities and then one of them by itself.
 		const seen = new Set();
-		return rows.flat().filter(({ name, quality }) => !quality || (!seen.has(name) && seen.add(name)));
+		const films = rows.flat().filter(({ name, quality }) => !quality || (!seen.has(name) && seen.add(name)));
+		const files = (await textsOf(sender)).map((one) => ({ url: one.url, name: one.name, size: one.size === null ? "" : size(one.size), quality: "", text: true }));
+		// The video itself stays in the list when nothing is known of its qualities.
+		if (films.length === 0 && files.length > 0) films.push(...list.map((one) => ({ url: one.url, name: one.name || sender.tab.title, size: "", quality: "" })));
+		return [...films, ...files];
 	};
 	const linksFor = async (one, sender) => {
 		const links = await withSecrets(api, [wish(one, sender.tab.title)], {
@@ -137,7 +147,7 @@ export function start(api, fetch = undefined) {
 	};
 	/** Empty when BloodLust has it, or the words for why not. */
 	const takeForBar = async (message, sender) => {
-		const one = (await played(message, sender)).find(({ url }) => bare(url) === bare(message.take));
+		const one = [...(await played(message, sender)), ...(await textsOf(sender))].find(({ url }) => bare(url) === bare(message.take));
 		if (!one) return "The page plays something else by now.";
 		const links = (await linksFor(one, sender)).map((link) => ({ ...link, quality: String(message.quality ?? "") }));
 		const trouble = await offer(await load(api), links);

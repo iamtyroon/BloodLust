@@ -3,6 +3,7 @@
 mod formats;
 mod proxy;
 mod session;
+mod subtitles;
 
 use std::collections::VecDeque;
 use std::env;
@@ -351,6 +352,8 @@ pub(crate) fn download(
     let mut command = Command::new(yt_dlp);
     configure_child(&mut command);
     tools.tell(&mut command, &config);
+    let (texts, selector) = subtitles::split(&job.selector);
+    texts.tell(&mut command);
     command
         .arg("--no-playlist")
         .arg("--no-warnings")
@@ -364,10 +367,10 @@ pub(crate) fn download(
             "download:{PROGRESS_PREFIX}%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s"
         ))
         .arg("-f")
-        .arg(if job.selector.is_empty() {
+        .arg(if selector.is_empty() {
             "bestvideo+bestaudio/best"
         } else {
-            &job.selector
+            selector
         })
         .arg("-o")
         .arg(&output_template)
@@ -380,7 +383,10 @@ pub(crate) fn download(
             .arg("--extract-audio")
             .arg("--audio-format")
             .arg(if job.ext.is_empty() { "mp3" } else { &job.ext });
-    } else if !job.ext.is_empty() && tools.ffmpeg.is_some() {
+    } else if !job.ext.is_empty()
+        && tools.ffmpeg.is_some()
+        && !matches!(texts, subtitles::Wish::Alone(_))
+    {
         command
             .arg("--merge-output-format")
             .arg(&job.ext)
@@ -538,6 +544,11 @@ fn find_produced_file(stage_dir: &Path, expected_ext: &str) -> Option<PathBuf> {
             continue;
         }
         candidates.push((path, ext));
+    }
+    // The ending of subtitles has their language in it.
+    let own = stage_dir.join(format!("media.{expected_ext}"));
+    if !expected_ext.is_empty() && own.is_file() {
+        return Some(own);
     }
     if !expected_ext.is_empty() {
         if let Some((path, _)) = candidates.iter().find(|(path, ext)| {

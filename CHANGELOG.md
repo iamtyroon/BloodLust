@@ -9,6 +9,7 @@ Browser:
 - On Windows the question about a new download shows above the browser, and not behind it.
 - The bar over a video lists every quality with its size, and sends the one that is picked.
 - MPEG-DASH streams of a page are found, too.
+- Subtitles of a video are put into it, where a player can turn them on, and can be saved as SRT files.
 
 Windows:
 

@@ -4,7 +4,9 @@ use std::collections::BTreeMap;
 
 use bloodlust_link::protocol::{MediaFormat, MediaInfo, TroubleKind};
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 
+use super::subtitles;
 use crate::trouble::{Result, trouble};
 
 /// The most sizes shown in the picker, from the largest down.
@@ -18,6 +20,24 @@ struct RawInfo {
     filesize_approx: Option<u64>,
     #[serde(default)]
     formats: Vec<RawFormat>,
+    /// What the film is spoken in.
+    language: Option<String>,
+    /// By language: those that somebody wrote, and those that a machine heard.
+    subtitles: Option<BTreeMap<String, IgnoredAny>>,
+    automatic_captions: Option<BTreeMap<String, IgnoredAny>>,
+}
+
+impl RawInfo {
+    fn texts(&self) -> subtitles::Texts<'_> {
+        let keys = |all: &'_ Option<BTreeMap<String, IgnoredAny>>| -> Vec<String> {
+            all.iter().flat_map(BTreeMap::keys).cloned().collect()
+        };
+        subtitles::Texts {
+            written: keys(&self.subtitles),
+            heard: keys(&self.automatic_captions),
+            spoken: self.language.as_deref(),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -75,13 +95,17 @@ pub(super) fn parse_info(raw_json: &[u8], has_ffmpeg: bool) -> Result<Option<Med
         )
     })?;
 
-    let formats = if parsed.formats.is_empty() {
+    let mut formats = if parsed.formats.is_empty() {
         single_format(raw_json, &parsed)
     } else {
         build_formats(&parsed, has_ffmpeg)
     };
     if formats.is_empty() {
         return Ok(None);
+    }
+    // Without ffmpeg nothing can be put into a film or turned into another kind of file.
+    if has_ffmpeg {
+        parsed.texts().join(&mut formats);
     }
 
     let title = sanitize_title(parsed.title.as_deref().unwrap_or("video"));
@@ -323,6 +347,9 @@ mod tests {
             ext: Some("mp4".to_owned()),
             filesize: None,
             filesize_approx: None,
+            language: None,
+            subtitles: None,
+            automatic_captions: None,
             formats: vec![
                 RawFormat {
                     width: None,
@@ -380,6 +407,9 @@ mod tests {
             ext: Some("webm".to_owned()),
             filesize: None,
             filesize_approx: None,
+            language: None,
+            subtitles: None,
+            automatic_captions: None,
             formats: vec![RawFormat {
                 width: None,
                 height: Some(720),
@@ -421,6 +451,38 @@ mod tests {
                 .starts_with("bestvideo[width=1080][vcodec^=avc]")
         );
         assert_eq!(info.formats.get(2).unwrap().label, "606p MP4");
+    }
+
+    #[test]
+    fn subtitles_come_with_the_film_and_as_files() {
+        let json = br#"{"title": "Clip", "ext": "mp4", "language": "de", "formats": [
+            {"width": 1280, "height": 720, "ext": "mp4", "vcodec": "avc1", "acodec": "mp4a", "filesize": 9}],
+            "subtitles": {"en": [{"ext": "vtt"}], "live_chat": []},
+            "automatic_captions": {"de-orig": [], "fr": []}}"#;
+        let info = parse_info(json, true).unwrap().unwrap();
+        let first = info.formats.first().unwrap();
+        assert!(first.selector.starts_with("subs:en;bestvideo"));
+        let sound = info.formats.iter().find(|own| own.audio_only).unwrap();
+        assert!(sound.selector.starts_with("bestaudio"));
+        let files: Vec<_> = info
+            .formats
+            .iter()
+            .filter(|own| own.label.starts_with("Subtitles"))
+            .map(|own| (&*own.label, &*own.selector, &*own.ext))
+            .collect();
+        assert_eq!(
+            files,
+            [
+                ("Subtitles (en)", "only-subs:en;", "en.srt"),
+                (
+                    "Subtitles (de, automatic)",
+                    "only-subs:de-orig;",
+                    "de-orig.srt"
+                ),
+            ]
+        );
+        let plain = parse_info(json, false).unwrap().unwrap();
+        assert!(!plain.formats.iter().any(|own| own.selector.contains("subs")));
     }
 
     #[test]

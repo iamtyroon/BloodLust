@@ -358,6 +358,14 @@ test("the bar lists every quality once, and the one that is picked goes along", 
 	const streams = await run({ look: true }, kept, (url) => (url.endsWith("master.m3u8") ? FROM_PAGE : [FROM_PAGE[0]]));
 	assert.deepEqual(names(streams), [["1080p", "90.0 MB"], ["720p", ""]]);
 	assert.deepEqual(names(await run({ look: true }, kept)), []);
+	// Subtitles that the page has loaded, but not the pieces of a stream.
+	const text = (name) => ({ url: `https://cdn.org/${name}`, kind: "text", size: 40_000, name });
+	const withTexts = [kept[0], text("english.srt"), ...[1, 2, 3, 4, 5].map((nth) => text(`part${nth}.vtt`))];
+	const listed = await run({ look: true }, withTexts, () => FROM_PAGE);
+	assert.deepEqual(names(listed), [["1080p", "90.0 MB"], ["720p", ""], ["english.srt", "40.0 KB"]]);
+	assert.deepEqual(names(await run({ look: true }, withTexts)), [["master.m3u8", ""], ["english.srt", "40.0 KB"]]);
+	const file = await run({ take: text("english.srt").url }, withTexts);
+	assert.deepEqual([file.offers[0].url, file.offers[0].name], ["https://cdn.org/english.srt", "english.srt"]);
 
 	const { offers } = await run({ take: tab.url, quality: "720p MP4" }, []);
 	assert.deepEqual([offers[0].url, offers[0].quality], [tab.url, "720p MP4"]);
