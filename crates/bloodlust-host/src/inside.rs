@@ -110,7 +110,7 @@ fn place(tail: &[u8]) -> Option<Place> {
 fn entries(mut list: &[u8]) -> Option<Vec<Inside>> {
     let mut all = Vec::new();
     // Behind them may be a signature, which nobody writes any more.
-    while !list.is_empty() && !list.starts_with(SIGNATURE) {
+    while !list.is_empty() && !is_signature(list) {
         let (own, rest) = list.starts_with(ENTRY).then(|| entry(list)).flatten()?;
         if !own.name.ends_with('/') {
             all.push(own);
@@ -118,6 +118,12 @@ fn entries(mut list: &[u8]) -> Option<Vec<Inside>> {
         list = rest;
     }
     Some(all)
+}
+
+/// It ends the list, so what is left has to be all of it.
+fn is_signature(list: &[u8]) -> bool {
+    let length = number(list, 4, 2).and_then(|length| usize::try_from(length).ok());
+    list.starts_with(SIGNATURE) && length.is_some_and(|length| list.len() == 6 + length)
 }
 
 fn entry(list: &[u8]) -> Option<(Inside, &[u8])> {
@@ -204,6 +210,9 @@ mod tests {
         // Half of it is not told as if it were all.
         assert_eq!(entries(list.get(..list.len() - 1).unwrap()), None);
         assert_eq!(entries(b""), Some(Vec::new()));
+        let signed = [&*list, b"PK\x05\x05\x02\0ab"].concat();
+        assert_eq!(entries(&signed).as_deref(), Some(&wanted[..]));
+        assert_eq!(entries(&[&*signed, b"c"].concat()), None);
     }
 
     #[test]
