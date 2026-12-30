@@ -5,7 +5,7 @@ import { Door, DoorError, inWords } from "./door.js";
 import { bare, behind, Found, isPlaylist, media, wish } from "./found.js";
 import { usable, withSecrets } from "./links.js";
 import { linksOnPage } from "./page.js";
-import { hostOf, isSpared, staysFor } from "./rules.js";
+import { hostOf, isSpared, isWithoutAccount, mayShowVideo, staysFor } from "./rules.js";
 import { load } from "./settings.js";
 import { size } from "./words.js";
 
@@ -89,11 +89,20 @@ export function start(api, fetch = undefined) {
 	};
 
 	/** What a video plays, or nothing where BloodLust has to stay away. */
-	const played = async ({ playing }, { tab, url }) => {
-		const { bar, key, spared } = await load(api);
+	const played = async ({ playing, page }, { tab, url }) => {
+		const settings = await load(api);
+		const { bar, key, spared } = settings;
 		if (!bar || !key || isSpared([hostOf(tab.url), hostOf(url)], spared)) return [];
 		// The site that a file comes from may be one to leave alone, and not the page around it.
-		return behind(await found.of(tab.id), playing).filter((one) => !isSpared([hostOf(one.url)], spared));
+		const list = behind(await found.of(tab.id), playing);
+		// Nothing that could be loaded as it is. BloodLust may know how to get it from the page.
+		if (list.length === 0) return (await loadsPage(settings, page)) ? [{ url: page, kind: "page", size: null, name: "" }] : [];
+		return list.filter((one) => !isSpared([hostOf(one.url)], spared));
+	};
+	const loadsPage = async (settings, page) => {
+		if (!mayShowVideo(page)) return false;
+		const { pages = false } = await new Door(settings, fetch).hello().catch(() => ({}));
+		return pages;
 	};
 	const showInBar = async (message, sender) => {
 		const list = await played(message, sender);
@@ -107,6 +116,7 @@ export function start(api, fetch = undefined) {
 			page: sender.url,
 			storeId: await storeOf(api, sender.tab),
 		});
+		if (isWithoutAccount(one.url)) for (const link of links) link.headers = link.headers.filter(({ name }) => name !== "Cookie");
 		const trouble = await offer(await load(api), links);
 		if (trouble) await mark(api, trouble);
 		return trouble ?? "";

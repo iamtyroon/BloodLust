@@ -44,7 +44,8 @@ treat it like a password.
 - **Adds to the menu** of the right mouse button: a link, a picture, a video, the links you have
   selected, or all links on the page.
 - **Lays a bar over a video** that plays. A click on it downloads the video. When the page has loaded
-  several streams, you choose one. The bar can be closed for a video, and turned off in the settings
+  several streams, you choose one. When a page puts its video together itself, BloodLust loads it with
+  `yt-dlp` and asks for the quality. The bar can be closed for a video, and turned off in the settings
   of the extension.
 - **Lists video, music and streams** that the page has loaded, behind its button. There you also see
   what is running, and can pause it.

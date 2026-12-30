@@ -82,13 +82,15 @@
 		if (over || event.target === shown?.host) show(over ?? shown.video);
 	}, { capture: true, passive: true });
 
+	/** Some sites show one film after another without loading a new page, or in the same video. */
+	const placeOf = (video) => `${location.href} ${video.currentSrc}`;
 	const isSeen = (video) => video.checkVisibility({ visibilityProperty: true, opacityProperty: true });
 	const isIn = ({ clientX: x, clientY: y }, box) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
 
 	async function show(video) {
-		const src = video.currentSrc;
+		const place = placeOf(video);
 		if (shown?.video === video) {
-			if (shown.src === src) {
+			if (shown.place === place) {
 				hideAt = Date.now() + STAYS;
 				return;
 			}
@@ -97,15 +99,15 @@
 		const { width, height } = video.getBoundingClientRect();
 		// What repeats without a sound is a moving picture of the page.
 		const decoration = video.muted && video.loop;
-		if (closed.get(video) === src || !isSeen(video) || decoration || width < SMALLEST.width || height < SMALLEST.height) return;
+		if (closed.get(video) === place || !isSeen(video) || decoration || width < SMALLEST.width || height < SMALLEST.height) return;
 		const last = asked.get(video);
-		if (last?.src === src && Date.now() < last.at + PAUSE) return;
-		asked.set(video, { src, at: Date.now() });
-		const choices = await ask({ playing: src });
+		if (last?.place === place && Date.now() < last.at + PAUSE) return;
+		asked.set(video, { place, at: Date.now() });
+		const choices = await ask({ playing: video.currentSrc, page: location.href });
 		// It may have gone on to something else meanwhile.
-		if (!choices?.length || video.currentSrc !== src) return;
+		if (!choices?.length || placeOf(video) !== place) return;
 		drop();
-		shown = { video, src, ...draw(video, choices) };
+		shown = { video, place, ...draw(video, choices) };
 		hideAt = Date.now() + STAYS;
 		follow(shown);
 	}
@@ -165,7 +167,7 @@
 		const send = async ({ url }) => {
 			take.disabled = true;
 			fold(true);
-			const trouble = await ask({ playing: video.currentSrc, take: url });
+			const trouble = await ask({ playing: video.currentSrc, page: location.href, take: url });
 			words.textContent = trouble === "" ? "Sent to BloodLust" : (trouble ?? "Reload the page and try again.");
 			size.hidden = true;
 			take.disabled = trouble === "";
@@ -179,7 +181,7 @@
 			list.append(row);
 		}
 		press(close, () => {
-			closed.set(video, video.currentSrc);
+			closed.set(video, placeOf(video));
 			drop();
 		});
 		press(take, () => {

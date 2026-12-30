@@ -29,6 +29,11 @@ export class Door {
 		});
 	}
 
+	/** Who is there, and whether it loads the videos of pages. */
+	hello() {
+		return this.#ask("GET", "/");
+	}
+
 	downloads() {
 		return this.#ask("GET", "/downloads");
 	}

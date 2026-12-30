@@ -7,8 +7,8 @@ use serde::Deserialize;
 
 use crate::trouble::{Result, trouble};
 
-/// Standard quality tiers shown in the interactive picker when available.
-const HEIGHT_TIERS: &[u32] = &[2160, 1440, 1080, 720, 480, 360];
+/// The most sizes shown in the picker, from the largest down.
+const MOST_SIZES: usize = 8;
 
 #[derive(Debug, Deserialize)]
 struct RawInfo {
@@ -22,6 +22,7 @@ struct RawInfo {
 
 #[derive(Debug, Deserialize)]
 struct RawFormat {
+    width: Option<u32>,
     height: Option<u32>,
     ext: Option<String>,
     vcodec: Option<String>,
@@ -38,6 +39,21 @@ impl RawFormat {
 
     fn has_audio(&self) -> bool {
         self.acodec.as_deref().is_some_and(|a| a != "none")
+    }
+
+    /// What people call the size: 1080 for a film of 1920 x 1080, and for one of 1080 x 1920.
+    fn lines(&self) -> Option<u32> {
+        let height = self.height?;
+        Some(self.width.map_or(height, |width| width.min(height)))
+    }
+
+    fn is_upright(&self) -> bool {
+        self.has_video() && self.width.zip(self.height).is_some_and(|(w, h)| w < h)
+    }
+
+    /// H.264 plays everywhere.
+    fn is_common(&self) -> bool {
+        self.vcodec.as_deref().is_some_and(|v| v.starts_with("avc"))
     }
 
     fn estimated_size(&self) -> Option<u64> {
@@ -59,13 +75,44 @@ pub(super) fn parse_info(raw_json: &[u8], has_ffmpeg: bool) -> Result<Option<Med
         )
     })?;
 
-    let formats = build_formats(&parsed, has_ffmpeg);
+    let formats = if parsed.formats.is_empty() {
+        single_format(raw_json, &parsed)
+    } else {
+        build_formats(&parsed, has_ffmpeg)
+    };
     if formats.is_empty() {
         return Ok(None);
     }
 
     let title = sanitize_title(parsed.title.as_deref().unwrap_or("video"));
     Ok(Some(MediaInfo { title, formats }))
+}
+
+/// With only one format there is no list of them, and the answer itself is the format.
+fn single_format(raw_json: &[u8], info: &RawInfo) -> Vec<MediaFormat> {
+    #[derive(Deserialize)]
+    struct Single {
+        url: Option<String>,
+        #[serde(flatten)]
+        format: RawFormat,
+    }
+    let Ok(Single {
+        url: Some(_),
+        format,
+    }) = serde_json::from_slice(raw_json)
+    else {
+        return Vec::new();
+    };
+    let Some(ext) = format.clean_ext() else {
+        return Vec::new();
+    };
+    vec![MediaFormat {
+        label: format!("Best quality ({})", ext.to_ascii_uppercase()),
+        selector: "best/bestvideo+bestaudio".to_owned(),
+        ext,
+        size: info.filesize.or(info.filesize_approx),
+        audio_only: false,
+    }]
 }
 
 fn sanitize_title(raw: &str) -> String {
@@ -89,9 +136,15 @@ fn sanitize_title(raw: &str) -> String {
 fn build_formats(info: &RawInfo, has_ffmpeg: bool) -> Vec<MediaFormat> {
     let mut best_audio_size: Option<u64> = None;
     let mut best_audio_tbr: f64 = -1.0;
-    let mut heights: BTreeMap<u32, Option<u64>> = BTreeMap::new();
+    // Whether it is H.264, and how large it is. The better of two is the greater one.
+    let mut heights: BTreeMap<u32, (bool, Option<u64>)> = BTreeMap::new();
     let mut single_file_tiers: BTreeMap<u32, (String, Option<u64>)> = BTreeMap::new();
     let mut any_video = false;
+    let side = if info.formats.iter().any(RawFormat::is_upright) {
+        "width"
+    } else {
+        "height"
+    };
 
     for format in &info.formats {
         if format.has_audio() && !format.has_video() {
@@ -103,17 +156,13 @@ fn build_formats(info: &RawInfo, has_ffmpeg: bool) -> Vec<MediaFormat> {
         }
         if format.has_video() {
             any_video = true;
-            if let Some(height) = format.height {
+            if let Some(height) = format.lines() {
                 if has_ffmpeg || format.has_audio() {
-                    let size = format.estimated_size();
+                    let new = (format.is_common(), format.estimated_size());
                     heights
                         .entry(height)
-                        .and_modify(|existing| {
-                            if size > *existing {
-                                *existing = size;
-                            }
-                        })
-                        .or_insert(size);
+                        .and_modify(|existing| *existing = new.max(*existing))
+                        .or_insert(new);
                 }
                 if format.has_audio()
                     && let Some(ext) = format.clean_ext()
@@ -185,8 +234,7 @@ fn build_formats(info: &RawInfo, has_ffmpeg: bool) -> Vec<MediaFormat> {
     let top_size = heights
         .values()
         .next_back()
-        .copied()
-        .flatten()
+        .and_then(|(_, size)| *size)
         .map(|video| video.saturating_add(best_audio_size.unwrap_or(0)))
         .or(info.filesize)
         .or(info.filesize_approx);
@@ -208,20 +256,17 @@ fn build_formats(info: &RawInfo, has_ffmpeg: bool) -> Vec<MediaFormat> {
     });
 
     if has_ffmpeg {
-        for &tier in HEIGHT_TIERS {
-            if let Some(video_size) = heights.get(&tier).copied() {
-                let total =
-                    video_size.map(|video| video.saturating_add(best_audio_size.unwrap_or(0)));
-                out.push(MediaFormat {
-                    label: format!("{tier}p MP4"),
-                    selector: format!(
-                        "bestvideo[height<={tier}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<={tier}][vcodec^=avc]+bestaudio[acodec^=mp4a]/best[height<={tier}][ext=mp4]/bestvideo[height<={tier}]+bestaudio/best[height<={tier}]"
-                    ),
-                    ext: "mp4".to_owned(),
-                    size: total,
-                    audio_only: false,
-                });
-            }
+        for (tier, (_, video_size)) in heights.iter().rev().take(MOST_SIZES) {
+            let total = video_size.map(|video| video.saturating_add(best_audio_size.unwrap_or(0)));
+            out.push(MediaFormat {
+                label: format!("{tier}p MP4"),
+                selector: format!(
+                    "bestvideo[{side}={tier}][vcodec^=avc]+bestaudio[ext=m4a]/bestvideo[{side}<={tier}][ext=mp4]+bestaudio[ext=m4a]/best[{side}<={tier}][ext=mp4]/bestvideo[{side}<={tier}]+bestaudio/best[{side}<={tier}]"
+                ),
+                ext: "mp4".to_owned(),
+                size: total,
+                audio_only: false,
+            });
         }
         out.push(MediaFormat {
             label: "Best quality (MKV)".to_owned(),
@@ -244,16 +289,14 @@ fn build_formats(info: &RawInfo, has_ffmpeg: bool) -> Vec<MediaFormat> {
             });
         }
     } else {
-        for &tier in HEIGHT_TIERS {
-            if let Some((ext, size)) = single_file_tiers.get(&tier) {
-                out.push(MediaFormat {
-                    label: format!("{tier}p ({})", ext.to_ascii_uppercase()),
-                    selector: format!("best[height<={tier}][ext={ext}]"),
-                    ext: ext.clone(),
-                    size: *size,
-                    audio_only: false,
-                });
-            }
+        for (tier, (ext, size)) in single_file_tiers.iter().rev().take(MOST_SIZES) {
+            out.push(MediaFormat {
+                label: format!("{tier}p ({})", ext.to_ascii_uppercase()),
+                selector: format!("best[{side}<={tier}][ext={ext}]"),
+                ext: ext.clone(),
+                size: *size,
+                audio_only: false,
+            });
         }
     }
 
@@ -282,6 +325,7 @@ mod tests {
             filesize_approx: None,
             formats: vec![
                 RawFormat {
+                    width: None,
                     height: Some(1080),
                     ext: Some("mp4".to_owned()),
                     vcodec: Some("avc1".to_owned()),
@@ -291,6 +335,7 @@ mod tests {
                     tbr: Some(3000.0),
                 },
                 RawFormat {
+                    width: None,
                     height: Some(720),
                     ext: Some("mp4".to_owned()),
                     vcodec: Some("avc1".to_owned()),
@@ -300,6 +345,7 @@ mod tests {
                     tbr: Some(1500.0),
                 },
                 RawFormat {
+                    width: None,
                     height: None,
                     ext: Some("m4a".to_owned()),
                     vcodec: Some("none".to_owned()),
@@ -335,6 +381,7 @@ mod tests {
             filesize: None,
             filesize_approx: None,
             formats: vec![RawFormat {
+                width: None,
                 height: Some(720),
                 ext: Some("webm".to_owned()),
                 vcodec: Some("vp9".to_owned()),
@@ -356,5 +403,30 @@ mod tests {
             formats.get(1).map(|f| f.selector.as_str()),
             Some("best[height<=720][ext=webm]")
         );
+    }
+
+    #[test]
+    fn upright_videos_have_sizes_and_the_common_codec_counts() {
+        let json = br#"{"title": "Short", "ext": "mp4", "formats": [
+            {"width": 1080, "height": 1920, "ext": "webm", "vcodec": "vp9", "acodec": "none", "filesize": 9000},
+            {"width": 1080, "height": 1920, "ext": "mp4", "vcodec": "avc1", "acodec": "none", "filesize": 5000},
+            {"width": 606, "height": 1080, "ext": "mp4", "vcodec": "avc1", "acodec": "none", "filesize": 2000},
+            {"ext": "m4a", "vcodec": "none", "acodec": "mp4a", "filesize": 100}
+        ]}"#;
+        let info = parse_info(json, true).unwrap().unwrap();
+        let full = info.formats.get(1).unwrap();
+        assert_eq!((full.label.as_str(), full.size), ("1080p MP4", Some(5100)));
+        assert!(full.selector.starts_with("bestvideo[width=1080][vcodec^=avc]"));
+        assert_eq!(info.formats.get(2).unwrap().label, "606p MP4");
+    }
+
+    #[test]
+    fn a_single_format_is_offered_as_it_is() {
+        let json = br#"{"title": "Clip", "ext": "webm", "url": "https://a.org/clip.webm", "filesize_approx": 7}"#;
+        let info = parse_info(json, true).unwrap().unwrap();
+        assert_eq!(info.formats.len(), 1);
+        let only = info.formats.first().unwrap();
+        assert_eq!((only.ext.as_str(), only.size, only.audio_only), ("webm", Some(7), false));
+        assert_eq!(parse_info(br#"{"title": "A list"}"#, true).unwrap(), None);
     }
 }

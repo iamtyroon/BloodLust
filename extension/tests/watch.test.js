@@ -15,11 +15,12 @@ const FILE = {
 };
 
 /** A door that answers with this status, or with nothing. */
-function door(status) {
+function door(status, pages = false) {
 	const heard = [];
 	const fetch = async (url, options) => {
 		heard.push({ url, ...options, body: options.body && JSON.parse(options.body) });
 		if (!status) throw new TypeError("refused");
+		if (url.endsWith("/")) return Response.json({ name: "BloodLust", version: "1", pages });
 		return new Response(status === 204 ? null : "{}", { status });
 	};
 	return { heard, fetch };
@@ -293,4 +294,30 @@ test("the bar over a video offers what plays there, and sends it", async () => {
 	const gone = await run({ playing: blob, take: "https://cdn.org/else.mp4" });
 	assert.deepEqual(gone, { answer: "The page plays something else by now.", sent: [] });
 	assert.equal((await run({ playing: film.url, take: film.url }, { status: 401 })).answer, "BloodLust does not know this browser. Enter the key from its settings.");
+});
+
+test("a page that puts its video together itself goes to BloodLust, if that can load it", async () => {
+	const tab = { id: 2, url: "https://www.youtube.com/watch?v=1", title: "The crypt" };
+	const cookies = { "www.youtube.com": [{ name: "a", value: "b", path: "/" }], "a.org": [{ name: "a", value: "b", path: "/" }] };
+	const run = async (page, { pages = true, take } = {}) => {
+		const api = browser({ cookies });
+		const { heard, fetch } = door(204, pages);
+		start(api, fetch);
+		const message = { playing: "blob:https://a.org/1", page, take };
+		const answer = await new Promise((next) => api.runtime.onMessage.fire(message, { tab, url: page }, next));
+		return { answer, offers: heard.filter(({ url }) => url.endsWith("/offer")).map(({ body }) => body.offer.links[0]) };
+	};
+	for (const page of [tab.url, "https://www.youtube.com/shorts/1", "https://a.org/film"]) {
+		assert.deepEqual((await run(page)).answer, [{ url: page, name: "", size: "" }]);
+		assert.deepEqual((await run(page, { pages: false })).answer, []);
+	}
+	assert.deepEqual((await run("https://www.youtube.com/")).answer, []);
+	const sent = async (page) => {
+		const { answer, offers } = await run(page, { take: page });
+		assert.equal(answer, "");
+		return [offers[0].url, offers[0].headers.map(({ name }) => name)];
+	};
+	// An account that loads videos may be locked, and there it needs none.
+	assert.deepEqual(await sent(tab.url), [tab.url, ["User-Agent"]]);
+	assert.deepEqual(await sent("https://a.org/film"), ["https://a.org/film", ["User-Agent", "Cookie"]]);
 });

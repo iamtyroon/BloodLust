@@ -14,6 +14,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 use bloodlust_link::protocol::{MediaInfo, Request, TroubleKind};
 use tokio::runtime::Handle;
@@ -32,12 +33,16 @@ const MAX_ERR_LINES: usize = 20;
 /// Maximum bytes accepted from `yt-dlp --dump-single-json`.
 const MAX_PROBE_BYTES: usize = 32 * 1024 * 1024;
 
+const A_DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
 /// Located external helper binaries.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Tools {
     pub(crate) yt_dlp: Option<PathBuf>,
     pub(crate) ffmpeg: Option<PathBuf>,
     pub(crate) ffprobe: Option<PathBuf>,
+    /// `name:path` of a program that runs JavaScript. Without one `YouTube` gives few formats.
+    pub(crate) js: Option<String>,
 }
 
 /// Specification for running a `yt-dlp` + `ffmpeg` download into a claimed `.part` path.
@@ -103,6 +108,28 @@ impl Tools {
             yt_dlp: find_binary("yt-dlp", &roots),
             ffmpeg: find_binary("ffmpeg", &roots),
             ffprobe: find_binary("ffprobe", &roots),
+            js: ["deno", "node", "bun"].iter().find_map(|name| {
+                find_binary(name, &roots).map(|path| format!("{name}:{}", path.display()))
+            }),
+        }
+    }
+
+    /// Whether pages with videos can be loaded at all.
+    pub(crate) fn can_load_pages() -> bool {
+        Self::locate(None).yt_dlp.is_some()
+    }
+
+    /// What each call needs. Settings that a person has for `yt-dlp` itself stay out of it.
+    fn tell(&self, command: &mut Command, config: &SessionFiles) {
+        command
+            .arg("--ignore-config")
+            .arg("--config-locations")
+            .arg(config.config_path());
+        if let Some(js) = &self.js {
+            command.arg("--js-runtimes").arg(js);
+        }
+        if let Some(dir) = self.ffmpeg_dir() {
+            command.arg("--ffmpeg-location").arg(dir);
         }
     }
 
@@ -133,11 +160,56 @@ pub(crate) fn probe(
     let network = http.network();
     let config = SessionFiles::create(request, &network, &proxy.url(), data_dir)?;
 
+    match read_page(request, &tools, yt_dlp, &config) {
+        Err(error) if may_be_outdated(&error.detail) && renew(&tools, yt_dlp, &config, data_dir) => {
+            read_page(request, &tools, yt_dlp, &config)
+        }
+        found => found,
+    }
+}
+
+/// Sites change, and `yt-dlp` follows. Other faults do not go away with a newer one.
+fn may_be_outdated(fault: &str) -> bool {
+    let lower = fault.to_ascii_lowercase();
+    !["sign in", "log in", "login", "private", "drm", "timed out", "unable to connect"]
+        .iter()
+        .any(|words| lower.contains(words))
+}
+
+/// Gets a newer `yt-dlp`, at most once a day. Only the one that came with BloodLust: any other
+/// belongs to whoever installed it.
+fn renew(tools: &Tools, yt_dlp: &Path, config: &SessionFiles, data_dir: Option<&Path>) -> bool {
+    let ours = search_roots(data_dir)
+        .iter()
+        .any(|root| yt_dlp.parent() == Some(root));
+    let Some(stamp) = data_dir.map(|dir| dir.join("yt-dlp-renewed")) else {
+        return false;
+    };
+    let lately = fs::metadata(&stamp)
+        .and_then(|about| about.modified())
+        .is_ok_and(|then| then.elapsed().is_ok_and(|past| past < A_DAY));
+    if !ours || lately || fs::write(&stamp, "").is_err() {
+        return false;
+    }
     let mut command = Command::new(yt_dlp);
     configure_child(&mut command);
+    tools.tell(&mut command, config);
+    command.arg("--update").stdin(Stdio::null());
     command
-        .arg("--config-locations")
-        .arg(config.config_path())
+        .output()
+        .is_ok_and(|done| String::from_utf8_lossy(&done.stdout).contains("Updated yt-dlp"))
+}
+
+fn read_page(
+    request: &Request,
+    tools: &Tools,
+    yt_dlp: &Path,
+    config: &SessionFiles,
+) -> Result<Option<MediaInfo>> {
+    let mut command = Command::new(yt_dlp);
+    configure_child(&mut command);
+    tools.tell(&mut command, config);
+    command
         .arg("--dump-single-json")
         .arg("--no-playlist")
         .arg("--no-warnings")
@@ -146,10 +218,6 @@ pub(crate) fn probe(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-
-    if let Some(dir) = tools.ffmpeg_dir() {
-        command.arg("--ffmpeg-location").arg(dir);
-    }
     command.arg("--").arg(&request.url);
 
     let mut child = command.spawn().map_err(|err| {
@@ -185,8 +253,6 @@ pub(crate) fn probe(
         .map_err(|err| trouble(TroubleKind::Unable, format!("yt-dlp wait failed: {err}")))?;
     let err_lines = err_reader.join().unwrap_or_default();
     drop(killer);
-    drop(config);
-    drop(proxy);
 
     if !status.success() {
         let joined = err_lines.join(" | ");
@@ -246,9 +312,8 @@ pub(crate) fn download(
     let output_template = stage_dir.join("media.%(ext)s");
     let mut command = Command::new(yt_dlp);
     configure_child(&mut command);
+    tools.tell(&mut command, &config);
     command
-        .arg("--config-locations")
-        .arg(config.config_path())
         .arg("--no-playlist")
         .arg("--no-warnings")
         .arg("--no-color")
@@ -271,10 +336,6 @@ pub(crate) fn download(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-
-    if let Some(dir) = tools.ffmpeg_dir() {
-        command.arg("--ffmpeg-location").arg(dir);
-    }
 
     if job.audio_only {
         command
@@ -595,6 +656,13 @@ mod tests {
             Some((512, Some(2048)))
         );
         assert_eq!(parse_progress_line("[download] 10.0%"), None);
+    }
+
+    #[test]
+    fn only_some_faults_ask_for_a_newer_yt_dlp() {
+        assert!(may_be_outdated("ERROR: [youtube] x: Unable to extract player"));
+        assert!(!may_be_outdated("Sign in to confirm you are not a bot"));
+        assert!(!may_be_outdated("This video is DRM protected"));
     }
 
     #[test]

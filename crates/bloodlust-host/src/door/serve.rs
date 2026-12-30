@@ -14,6 +14,7 @@ use tokio::time::{Instant, sleep, timeout};
 
 use super::{Answer, Hear, Knock};
 use crate::lock;
+use crate::media::Tools;
 
 /// Who has not said everything in this time is sent away.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -55,6 +56,9 @@ pub(super) struct Which {
 pub(super) struct Hello {
     pub(super) name: String,
     version: String,
+    /// Whether a page with a video may be offered, and not only files.
+    #[serde(default)]
+    pages: bool,
 }
 
 #[derive(Debug, Default)]
@@ -187,6 +191,7 @@ impl Way {
                 return json(&Hello {
                     name: "BloodLust".into(),
                     version: env!("CARGO_PKG_VERSION").into(),
+                    pages: Tools::can_load_pages(),
                 });
             }
             ("GET", "/downloads") => return self.downloads().await,

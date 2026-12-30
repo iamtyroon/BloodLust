@@ -1,0 +1,127 @@
+name: Combined build
+
+on:
+  push:
+    tags: ["combined-*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-blood
+      - name: Install Rust
+        run: rustup toolchain install
+      - name: Format
+        run: cargo fmt --all && git diff --exit-code
+      - name: Lint
+        if: ${{ !cancelled() }}
+        run: cargo xtask lint
+      - name: Extension
+        if: ${{ !cancelled() }}
+        run: node --test
+        working-directory: extension
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-blood
+      - name: Install Rust
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        with:
+          tool: nextest@0.9
+      - name: Test
+        run: cargo xtask test
+      - name: Self test
+        if: ${{ !cancelled() }}
+        run: cargo run --locked --package bloodlust -- --self-test
+
+  programs:
+    runs-on: windows-2025
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-blood
+      - name: Install Rust
+        run: rustup toolchain install
+      - name: Bundle Windows media tools (ffmpeg, ffprobe, yt-dlp)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tools = Join-Path $env:RUNNER_TEMP 'windows-tools'
+          $stage = Join-Path $env:RUNNER_TEMP 'ffmpeg-stage'
+          New-Item -ItemType Directory -Force $tools, $stage | Out-Null
+
+          $ytdlpUrl = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe'
+          Invoke-WebRequest $ytdlpUrl -OutFile "$tools\yt-dlp.exe" -MaximumRetryCount 5 -RetryIntervalSec 10
+
+          $ffmpegUrl = 'https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip'
+          $ffmpegZip = Join-Path $stage 'ffmpeg.zip'
+          Invoke-WebRequest $ffmpegUrl -OutFile $ffmpegZip -MaximumRetryCount 5 -RetryIntervalSec 10
+          Expand-Archive -Path $ffmpegZip -DestinationPath $stage -Force
+
+          foreach ($bin in @('ffmpeg.exe', 'ffprobe.exe')) {
+            $found = Get-ChildItem -Path $stage -Recurse -Filter $bin | Select-Object -First 1
+            if (-not $found) { throw "$bin not found in FFmpeg archive" }
+            Copy-Item $found.FullName (Join-Path $tools $bin) -Force
+          }
+
+          "BLOODLUST_WINDOWS_TOOLS=$tools" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Build
+        run: cargo xtask package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programs-windows
+          path: target/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  installer:
+    needs: programs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install tools
+        run: |
+          rustup toolchain install
+          sudo apt-get update -q
+          sudo apt-get install -q --yes --no-install-recommends nsis
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs-windows
+          path: parts/programs-windows
+      - name: Build the installer
+        run: |
+          cargo xtask package windows-installers parts/programs-windows
+          cd target/dist && sha256sum * > SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-installer
+          path: target/dist
+          if-no-files-found: error
+          retention-days: 7
