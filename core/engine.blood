@@ -103,6 +103,7 @@ pub struct Engine {
     pub pulse: PulseState
     pub logs: Map<u64, Vec<LogLine>> = Map.new()
     pub clock: ClockState = ClockState {}
+    pub quota: QuotaState = QuotaState {}
     pub draft: Option<DraftState> = .None
     /// The highest key that an item of a draft ever had.
     pub last_key: u32 = 0
@@ -206,6 +207,7 @@ priv fn Engine.finish_turn(mut e: Engine) -> Vec<Effect> {
     if e.ready {
         e.run_clock()
         e.go_on_waiting()
+        e.keep_quota()
         e.fill_places()
         e.watch_for_end()
         e.beat()
@@ -221,11 +223,20 @@ priv fn Engine.obey(mut e: Engine, move m: Msg) {
         .Hello { .. } => {}
         .Offer(offer) => e.offer(move offer)
         .EditDraft(edit) => e.edit_draft(move edit)
-        .AcceptDraft { start } => e.accept_draft(start)
+        .AcceptDraft { start } => {
+            e.accept_draft(start)
+            if start is .Now { e.tell_quota() }
+        }
         .CloseDraft => e.close_draft()
-        .Resume { ids } => for id in ids { e.resume(id) }
+        .Resume { ids } => {
+            for id in ids { e.resume(id) }
+            e.tell_quota()
+        }
         .Pause { ids } => for id in ids { e.pause(id) }
-        .ResumeAll => e.resume_all()
+        .ResumeAll => {
+            e.resume_all()
+            e.tell_quota()
+        }
         .PauseAll => for id in e.list.order() { e.pause(id) }
         .Restart { ids } => for id in ids { e.restart(id) }
         .Remove { ids, files } => e.remove(ids, files)
@@ -410,6 +421,7 @@ priv fn Engine.leave(mut e: Engine, answers: bool) {
     let ids = [r.id for r in e.runs]
     for id in ids { e.put_back(id) }
     e.forget_undo()
+    if e.settings.downloads.quota > 0 { e.saving_realm.wanted = true }
     e.out.push(.Stop { work: STOP_ALL })
 }
 

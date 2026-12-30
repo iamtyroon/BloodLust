@@ -1,0 +1,56 @@
+namespace bloodlust_core
+
+priv fn World.set_quota(mut w: World, quota: u64, hours: u32) {
+    let s = w.window.settings[0].clone()
+    s.downloads.quota = quota
+    s.downloads.quota_hours = hours
+    w.send(.SetSettings { value: s })
+}
+
+priv fn World.is_told(w: World) -> bool { w.window.notices.any { n => n.message == "The data limit is reached." } }
+
+priv fn counted_in(realm: str) -> u64 { try { read_realm(realm)?.counted } catch { Damaged {} => 0 } }
+
+test "with the data limit reached everything waits, and goes on by itself when its time is over" {
+    for seed in 0..10u64 {
+        let w = World.with(seed, Served { size: 3_000_000 })
+        w.gulp = 10_000
+        w.set_quota(300_000, 5)
+        let from = w.now.ms
+        w.send(.Offer { value: one_link(X) })
+        w.until("the limit") { w => w.is_told() }
+        assert w.shown(1).status is .Waiting
+        // Many small steps, and none of them brings it further.
+        w.until("nothing open") { w => w.e.runs.is_empty() }
+        let there = w.shown(1).done
+        w.send(.Resume { ids: [1] })
+        for _ in 0..60u64 { w.pass(60 * SECOND) }
+        // At most a minute each, so the time is not over yet.
+        for _ in 0..200u64 { let _ = w.step() }
+        assert w.shown(1).status is .Waiting && w.shown(1).done == there && there < 3_000_000 && w.flows.is_empty()
+        w.rest()
+        assert w.shown(1).status is .Finished && w.now.ms - from >= 5 * 3_600_000 && w.wrong == ""
+    }
+}
+
+test "the data limit holds after a start, and a higher one lets everything go on at once" {
+    for seed in 0..10u64 {
+        let w = World.with(seed, Served { size: 900_000 })
+        w.gulp = 10_000
+        w.set_quota(300_000, 720)
+        w.send(.Offer { value: one_link(X) })
+        w.until("the limit") { w => w.is_told() }
+        w.until("the count on the disk") { w => counted_in(w.saved_realm) >= 300_000 }
+        w.crash()
+        for _ in 0..500u64 { let _ = w.step() }
+        assert w.shown(1).status is .Waiting && w.flows.is_empty()
+        let from = w.now.ms
+        w.set_quota(0, 720)
+        w.until("the file") { w => w.shown(1).status is .Finished }
+        assert w.now.ms - from < 3_600_000 && w.wrong == ""
+    }
+}
+
+test "how long it takes is said in hours and minutes" {
+    assert wait_words(1) == "1 min" && wait_words(3_540_001) == "1 h" && wait_words(12_000_000) == "3 h 20 min"
+}

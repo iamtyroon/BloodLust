@@ -349,6 +349,8 @@ pub(crate) fn settings() -> Settings {
             retries: 5,
             limit: 5 * MB,
             limited: false,
+            quota: 0,
+            quota_hours: 24,
             allocate: Allocate::Sparse,
             part_ending: true,
             server_date: true,

@@ -705,6 +705,10 @@ pub struct Downloads {
     /// Bytes a second for all of them, used while `limited`.
     pub limit: u64,
     pub limited: bool,
+    /// Bytes for all of them in `quota_hours`, or 0 for any number.
+    pub quota: u64,
+    /// Hours from the first byte on, 1 to 720.
+    pub quota_hours: u32,
     pub allocate: Allocate,
     /// Unfinished files end in `.part`.
     pub part_ending: bool,

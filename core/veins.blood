@@ -324,6 +324,7 @@ pub fn Engine.count(mut e: Engine, i: u64, lane: u64, bytes: u64) {
     if bytes == 0 { return }
     e.runs[i].speed.add(bytes)
     e.pulse.total.add(bytes)
+    e.count_quota(bytes)
     for l in mut e.runs[i].lanes { if l.lane == lane { l.speed.add(bytes) } }
     // What starts over from the first byte after each fault has got nowhere by that.
     if e.runs[i].stream is .None && !e.starts_over(i) { e.progress(i) }

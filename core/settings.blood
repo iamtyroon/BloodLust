@@ -65,6 +65,8 @@ priv fn downloads_from(n: std.json.DocNode, download_dir: str) -> Downloads {
         retries: count_in(n, "retries", 1, 6, 100),
         limit: whole_at(n, "limit") ?? 0,
         limited: bool_at(n, "limited") ?? false,
+        quota: whole_at(n, "quota") ?? 0,
+        quota_hours: count_in(n, "quotaHours", 1, 24, 720),
         allocate: named(n, "allocate", [Allocate.None, .Sparse, .Full]) ?? .Sparse,
         part_ending: bool_at(n, "partEnding") ?? true,
         server_date: bool_at(n, "serverDate") ?? false,
