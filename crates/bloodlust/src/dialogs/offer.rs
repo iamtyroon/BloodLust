@@ -12,6 +12,7 @@ use super::edit::Wrong;
 use super::{MOST_CONNECTIONS, named, pair};
 use crate::app::{self, State};
 use crate::args;
+use crate::dropped::open_links;
 use crate::figures;
 use crate::menu;
 use crate::offer::{Form, NAME};
@@ -99,7 +100,9 @@ fn body(state: &State, look: &Look, draft: &Draft, form: &Form) -> El {
         .w_full()
         .child(below(space::TIGHT).child(links).child(hint))
         .children(match &*draft.items {
-            [] => None,
+            [] => Some(
+                Button::quiet(look, "offer/file", "Open a file with links").on_press(open_links),
+            ),
             [only] => Some(one(state, look, form, only)),
             many => Some(list(look, draft, many)),
         })

@@ -1,6 +1,6 @@
 //! What is written in the dialog for new links, and cannot be.
 
-use bloodlust_link::protocol::{DraftEdit, Event, Msg, Start};
+use bloodlust_link::protocol::{Draft, DraftEdit, Event, Msg, Start};
 use rune::{Key, Mods};
 
 use super::hands::Hands;
@@ -24,6 +24,18 @@ fn is_red(hands: &Hands, name: &str) -> bool {
     let all = hands.0.accessibility_tree().nodes;
     let own = all.iter().find(|(_, el)| el.label() == Some(name));
     own.unwrap().1.invalid().is_some()
+}
+
+#[test]
+fn only_an_empty_dialog_offers_to_open_a_file() {
+    let mut hands = Hands::on("offer", LARGE);
+    assert!(!hands.has("offer/file"));
+    let empty = Event::Draft(Some(Draft::default()));
+    hands.0.update(|state, _| {
+        state.apply(empty);
+    });
+    hands.pass();
+    assert!(hands.has("offer/file"));
 }
 
 #[test]
