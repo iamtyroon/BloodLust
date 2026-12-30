@@ -134,7 +134,7 @@ fn entry(list: &[u8]) -> Option<(Inside, &[u8])> {
     let name = name_of(list.get(HEAD..name_end)?, number(list, 8, 2)? & UTF8 != 0);
     let mut size = number(list, 24, 4)?;
     if size == u64::from(u32::MAX) {
-        size = large_size(list.get(name_end..more_end)?).unwrap_or(size);
+        size = large_size(list.get(name_end..more_end)?)?;
     }
     Some((Inside { name, size }, list.get(end..)?))
 }
@@ -159,8 +159,9 @@ fn old_letter(byte: u8) -> char {
 fn large_size(mut fields: &[u8]) -> Option<u64> {
     loop {
         let length = usize::try_from(number(fields, 2, 2)?).ok()?;
+        let own = fields.get(4..4 + length)?;
         if number(fields, 0, 2)? == 1 {
-            return number(fields, 4, 8);
+            return number(own, 0, 8);
         }
         fields = fields.get(4 + length..)?;
     }
@@ -210,6 +211,10 @@ mod tests {
         // Half of it is not told as if it were all.
         assert_eq!(entries(list.get(..list.len() - 1).unwrap()), None);
         assert_eq!(entries(b""), Some(Vec::new()));
+        // A large file whose size is missing, or cut off.
+        let next = [1, 0, 0, 0, 9, 0, 8, 0, 1, 1, 1, 1, 1, 1, 1, 1];
+        assert_eq!(entries(&named("film.mkv", u32::MAX, &[])), None);
+        assert_eq!(entries(&named("film.mkv", u32::MAX, &next)), None);
         let signed = [&*list, b"PK\x05\x05\x02\0ab"].concat();
         assert_eq!(entries(&signed).as_deref(), Some(&wanted[..]));
         assert_eq!(entries(&[&*signed, b"c"].concat()), None);

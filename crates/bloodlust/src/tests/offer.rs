@@ -230,6 +230,13 @@ fn only_the_answer_to_the_last_question_says_what_is_in_a_zip() {
     hands.0.update(|state, _| state.peeked(1, files()));
     hands.pass();
     assert!(has(&hands, "a night.txt"));
+    // Another link has taken its place.
+    hands.0.update(|state, _| {
+        let mut draft = (**state.core.draft.as_ref().unwrap()).clone();
+        draft.items[0].key = 9;
+        state.apply(Event::Draft(Some(draft)));
+        assert!(state.peek.is_none());
+    });
 }
 
 #[test]

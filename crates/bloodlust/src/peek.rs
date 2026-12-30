@@ -4,7 +4,7 @@
 use bloodlust_art::widgets::{Button, below, beside, line, spinner};
 use bloodlust_art::{Look, Sign, space, type_};
 use bloodlust_host::Inside;
-use bloodlust_link::protocol::{DraftItem, FaultKind, Msg, Via};
+use bloodlust_link::protocol::{Draft, DraftItem, FaultKind, Msg, Via};
 use rune::{El, ScrollSpec};
 
 use crate::app::State;
@@ -31,6 +31,13 @@ enum Found {
     Files(Vec<Inside>),
     /// In words for a person.
     Nothing(&'static str),
+}
+
+impl Peek {
+    /// Whether its link is still in the dialog.
+    pub(crate) fn is_of(&self, draft: &Draft) -> bool {
+        draft.items.iter().any(|item| item.key == self.key)
+    }
 }
 
 #[cfg(any(test, feature = "snap"))]
