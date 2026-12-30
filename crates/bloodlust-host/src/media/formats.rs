@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use bloodlust_link::protocol::{MediaFormat, MediaInfo, TroubleKind};
 use serde::Deserialize;
-use serde::de::IgnoredAny;
+use serde_json::Value;
 
 use super::subtitles;
 use crate::trouble::{Result, trouble};
@@ -23,18 +23,18 @@ struct RawInfo {
     /// What the film is spoken in.
     language: Option<String>,
     /// By language: those that somebody wrote, and those that a machine heard.
-    subtitles: Option<BTreeMap<String, IgnoredAny>>,
-    automatic_captions: Option<BTreeMap<String, IgnoredAny>>,
+    subtitles: Option<BTreeMap<String, Value>>,
+    automatic_captions: Option<BTreeMap<String, Value>>,
 }
 
 impl RawInfo {
     fn texts(&self) -> subtitles::Texts<'_> {
-        let keys = |all: &'_ Option<BTreeMap<String, IgnoredAny>>| -> Vec<String> {
-            all.iter().flat_map(BTreeMap::keys).cloned().collect()
+        let keys = |all: Option<&BTreeMap<String, Value>>| -> Vec<String> {
+            all.into_iter().flat_map(BTreeMap::keys).cloned().collect()
         };
         subtitles::Texts {
-            written: keys(&self.subtitles),
-            heard: keys(&self.automatic_captions),
+            written: keys(self.subtitles.as_ref()),
+            heard: keys(self.automatic_captions.as_ref()),
             spoken: self.language.as_deref(),
         }
     }
@@ -482,7 +482,12 @@ mod tests {
             ]
         );
         let plain = parse_info(json, false).unwrap().unwrap();
-        assert!(!plain.formats.iter().any(|own| own.selector.contains("subs")));
+        assert!(
+            !plain
+                .formats
+                .iter()
+                .any(|own| own.selector.contains("subs"))
+        );
     }
 
     #[test]
