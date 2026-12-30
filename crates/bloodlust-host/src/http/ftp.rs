@@ -14,7 +14,7 @@ use super::dial::{self, Dialled};
 use super::head::{Packing, Span};
 use super::pool::Pooled;
 use super::wire::Wire;
-use super::{Net, Part, Reply};
+use super::{Asking, Net, Part, Reply};
 use crate::trouble::{Result, network, trouble};
 
 /// Servers greet people with whole pages of text.
@@ -30,7 +30,16 @@ struct Talk {
 }
 
 /// Asks for the file or a part of it.
-pub(super) async fn ask(net: &Net, request: &Request, part: Part, to: &Address) -> Result<Reply> {
+pub(super) fn ask<'a>(
+    net: &'a Net,
+    request: &'a Request,
+    part: Part,
+    to: &'a Address,
+) -> Asking<'a> {
+    Box::pin(talk(net, request, part, to))
+}
+
+async fn talk(net: &Net, request: &Request, part: Part, to: &Address) -> Result<Reply> {
     let path = to.path();
     // A line break would begin a command of its own.
     if path.iter().any(|byte| b"\r\n\0".contains(byte)) {

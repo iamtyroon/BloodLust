@@ -13,6 +13,7 @@ mod trust;
 mod wire;
 
 use std::io;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -70,6 +71,9 @@ pub(crate) enum Part {
     All,
     From(u64, Option<u64>),
 }
+
+/// A question under way. It is on the heap, because the threads here have small stacks.
+pub(crate) type Asking<'a> = Pin<Box<dyn Future<Output = Result<Reply>> + Send + 'a>>;
 
 pub(crate) struct Reply {
     pub(crate) answer: Answer,
@@ -129,8 +133,8 @@ impl Http {
     }
 
     /// Asks, follows redirects, and gives back the last answer whatever its status.
-    pub(crate) async fn ask(&self, request: &Request, part: Part) -> Result<Reply> {
-        self.ask_within(request, part, |_| true).await
+    pub(crate) fn ask<'a>(&'a self, request: &'a Request, part: Part) -> Asking<'a> {
+        Box::pin(self.ask_within(request, part, |_| true))
     }
 
     /// The same, but a redirect to a place that is not `allowed` is not followed.
