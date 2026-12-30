@@ -98,7 +98,7 @@ fn the_files_of_a_page_are_found_and_those_of_the_pages_behind_it() {
     let find = |path: &str, deep| {
         let (tell, told) = channel();
         let host = rig.host.as_ref().unwrap();
-        let is_file = |link: &str| link.ends_with(".zip");
+        let is_file = |link: &str| link.contains(".zip");
         host.find_files(request(server.url(path)), deep, is_file, move |found| {
             tell.send(found).unwrap();
         });

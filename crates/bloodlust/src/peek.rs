@@ -183,18 +183,26 @@ fn ways(look: &Look, item: &DraftItem, zip: bool) -> El {
     if zip {
         return row.child(way("peek/zip", "See what is inside", Sign::Search, false));
     }
-    row.child(way("peek/page", "Find files on this page", Sign::Search, false))
-        .child(way(
-            "peek/deep",
-            "And on the pages behind it",
-            Sign::Search,
-            true,
-        ))
+    row.child(way(
+        "peek/page",
+        "Find files on this page",
+        Sign::Search,
+        false,
+    ))
+    .child(way(
+        "peek/deep",
+        "And on the pages behind it",
+        Sign::Search,
+        true,
+    ))
 }
 
 fn list(state: &State, look: &Look, files: &[Inside]) -> El {
     let theme = &look.theme;
-    let whole = files.iter().map(|own| own.size).fold(0, u64::saturating_add);
+    let whole = files
+        .iter()
+        .map(|own| own.size)
+        .fold(0, u64::saturating_add);
     let head = format!(
         "{}, {} unpacked",
         figures::count(files.len(), "file", "files"),
@@ -238,5 +246,12 @@ fn row(state: &State, look: &Look, own: &Inside) -> El {
                 .grow(1.0)
                 .min_w(0.0),
         )
-        .child(line(state.units().size(own.size), type_::SECOND, look.theme.ink_soft).shrink_by(0.0))
+        .child(
+            line(
+                state.units().size(own.size),
+                type_::SECOND,
+                look.theme.ink_soft,
+            )
+            .shrink_by(0.0),
+        )
 }

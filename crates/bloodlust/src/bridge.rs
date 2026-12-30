@@ -10,12 +10,12 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
-use bloodlust_host::{Host, Inside};
 use bloodlust_host::door::{Answer, Door, Knock, Quality};
 use bloodlust_host::system::Folders;
+use bloodlust_host::{Host, Inside};
 use bloodlust_link::protocol::{
-    After, Browser, Event, Header, Hello, HostCall, HostReply, Id, Link, Msg, Notice, NoticeAction,
-    Request, Tone,
+    After, Browser, Event, Hello, HostCall, HostReply, Id, Link, Msg, Notice, NoticeAction, Request,
+    Tone,
 };
 use bloodlust_link::{Core, Death, Output, Voice, find_core};
 use rune::{LocalTime, Waker};

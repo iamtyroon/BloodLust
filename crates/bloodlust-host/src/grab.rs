@@ -111,8 +111,8 @@ mod tests {
     #[test]
     fn the_links_of_a_page_are_found_however_they_are_written() {
         let from = Address::parse("https://a.org/b/page.html").unwrap();
-        let text = r##"<A HREF="c.zip">c</A><a class=x href='/d.zip?a=1&amp;b=2'><img src=e.png>
-            <a data-href="no.zip" href = "https://b.org/f.iso#top"> <a href="javascript:go()">"##;
+        let text = r#"<A HREF="c.zip">c</A><a class=x href='/d.zip?a=1&amp;b=2'><img src=e.png>
+            <a data-href="no.zip" href = "https://b.org/f.iso#top"> <a href="javascript:go()">"#;
         let found: Vec<String> = links(&from, text).iter().map(plain).collect();
         let wanted = [
             "https://a.org/b/c.zip",

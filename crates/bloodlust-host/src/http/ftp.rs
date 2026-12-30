@@ -164,10 +164,7 @@ impl Talk {
             let line = self.line().await?;
             read += line.len();
             if read > MOST_WORDS {
-                return Err(trouble(
-                    TroubleKind::Large,
-                    "an answer with too many words",
-                ));
+                return Err(trouble(TroubleKind::Large, "an answer with too many words"));
             }
             let code: Option<u16> = line.get(..3).and_then(|code| code.parse().ok());
             let more = line.get(3..4) == Some("-");
@@ -284,7 +281,13 @@ mod tests {
             date_of("19700101000001.123").as_deref(),
             Some("Thu, 01 Jan 1970 00:00:01 GMT")
         );
-        for odd in ["", "2024", "20241329120000", "19690101000000", "tomorrow at 8"] {
+        for odd in [
+            "",
+            "2024",
+            "20241329120000",
+            "19690101000000",
+            "tomorrow at 8",
+        ] {
             assert_eq!(date_of(odd), None, "{odd}");
         }
     }
