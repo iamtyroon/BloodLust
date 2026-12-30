@@ -33,7 +33,7 @@ const MAX_ERR_LINES: usize = 20;
 /// Maximum bytes accepted from `yt-dlp --dump-single-json`.
 const MAX_PROBE_BYTES: usize = 32 * 1024 * 1024;
 
-const A_DAY: Duration = Duration::from_secs(24 * 60 * 60);
+const A_DAY: Duration = Duration::from_hours(24);
 
 /// Located external helper binaries.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -262,7 +262,6 @@ fn read_page(
         .wait()
         .map_err(|err| trouble(TroubleKind::Unable, format!("yt-dlp wait failed: {err}")))?;
     let err_lines = err_reader.join().unwrap_or_default();
-    drop(killer);
 
     if !status.success() {
         let joined = err_lines.join(" | ");
@@ -670,7 +669,9 @@ mod tests {
 
     #[test]
     fn only_some_faults_ask_for_a_newer_yt_dlp() {
-        assert!(may_be_outdated("ERROR: [youtube] x: Unable to extract player"));
+        assert!(may_be_outdated(
+            "ERROR: [youtube] x: Unable to extract player"
+        ));
         assert!(!may_be_outdated("Sign in to confirm you are not a bot"));
         assert!(!may_be_outdated("This video is DRM protected"));
     }
