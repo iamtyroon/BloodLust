@@ -224,11 +224,15 @@ pub fn Engine.hear_vein(mut e: Engine, move r: VeinReport) {
 }
 
 priv fn Engine.media_began(mut e: Engine, i: u64, a: Answer) {
+    let updated: Option<u64> = .None
     e.with_media(i) { mut m =>
         m.flowing = true
-        if a.size is .Some(size) { m.total = .Some(size) }
+        if a.size is .Some(size) && (m.total is .None || (m.total is .Some(cur) && size > cur)) {
+            m.total = .Some(size)
+            updated = .Some(size)
+        }
     }
-    if a.size is .Some(size) {
+    if updated is .Some(size) {
         e.list.change(e.runs[i].id) { mut item => item.view.size = .Some(size) }
     }
 }

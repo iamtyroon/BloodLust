@@ -306,8 +306,6 @@ priv fn Candidate.look_again(mut c: Candidate) {
     c.item.fault = .None
     c.item.looking = true
     c.probing_media = false
-    c.media = []
-    c.media_title = ""
     if !c.decided { c.item.chosen = true }
     c.look = .Wanted
 }
@@ -391,6 +389,10 @@ pub fn Engine.draft_answered(mut e: Engine, key: u32, turn: u32, move reply: Hos
             .Done => {
                 if d.items[i].probing_media {
                     d.items[i].probing_media = false
+                    d.items[i].media = []
+                    d.items[i].media_title = ""
+                    d.items[i].item.variants = []
+                    d.items[i].item.variant = 0
                     d.items[i].is_known(.Some(page_fault()), false)
                 } else {
                     d.items[i].is_known(.None, true)
@@ -437,6 +439,12 @@ priv fn Engine.draft_looked(mut e: Engine, mut d: DraftState, i: u64, move a: An
 
 priv fn Candidate.read_answer(mut c: Candidate, move a: Answer) {
     let stream = is_playlist(a.media, c.item.url)
+    c.media = []
+    c.media_title = ""
+    if !stream {
+        c.item.variants = []
+        c.item.variant = 0
+    }
     if !c.named {
         let name = file_name(NameHints.of(a, c.item.url, c.found.link.name))
         c.item.name = if stream { stream_name(name) } else { name }
@@ -451,10 +459,24 @@ priv fn Candidate.read_answer(mut c: Candidate, move a: Answer) {
 }
 
 priv fn Candidate.read_media(mut c: Candidate, move info: MediaInfo) {
-    if info.formats.is_empty() { return c.is_known(.Some(page_fault()), false) }
+    if info.formats.is_empty() {
+        c.media = []
+        c.media_title = ""
+        c.item.variants = []
+        c.item.variant = 0
+        return c.is_known(.Some(page_fault()), false)
+    }
+    let prev: Option<MediaFormat> = if c.item.variant.to_u64() < c.media.len() { .Some(c.media[c.item.variant.to_u64()].clone()) } else { .None }
     c.media_title = info.title
     c.item.variants = [f.label.clone() for f in info.formats]
     c.media = move info.formats
+    if prev is .Some(old) {
+        if c.media.find_index({ f => f.selector == old.selector && f.ext == old.ext && f.audio_only == old.audio_only }) is .Some(idx) {
+            c.item.variant = idx.to_u32()
+        } else if c.media.find_index({ f => f.label == old.label }) is .Some(idx) {
+            c.item.variant = idx.to_u32()
+        }
+    }
     if c.item.variant.to_u64() >= c.media.len() { c.item.variant = 0 }
     c.item.kind = .File
     c.item.resumable = .Some(true)

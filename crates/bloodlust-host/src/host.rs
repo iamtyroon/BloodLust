@@ -97,8 +97,9 @@ impl Host {
             let done = match call {
                 HostCall::Look { request } => look(&http, &request).await.map(HostReply::Answer),
                 HostCall::ProbeMedia { request } => {
+                    let handle = tokio::runtime::Handle::current();
                     wait_for(move || {
-                        let found = media::probe(&request, Some(data.as_path()))?;
+                        let found = media::probe(&request, Some(data.as_path()), &http, &handle)?;
                         Ok(found.map_or(HostReply::Done, HostReply::Media))
                     })
                     .await

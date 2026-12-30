@@ -682,6 +682,7 @@ priv fn Engine.place(mut e: Engine, i: u64) {
     let .Some(item) = e.list.view(e.runs[i].id) else { return }
     // First, so that nothing is left to do once the window hears that it is finished.
     if e.runs[i].stream is .Some(_) { e.out.push(.Run(.DropPieces { path: pieces_folder(item.part) })) }
+    if e.runs[i].media is .Some(_) { e.out.push(.Run(.DropPieces { path: media_folder(item.part) })) }
     e.out.push(.Run(.Place {
         id: e.runs[i].number, part: item.part.clone(), folder: item.view.folder.clone(), name: item.view.name.clone(), over: item.over,
     }))

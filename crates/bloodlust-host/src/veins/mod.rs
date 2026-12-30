@@ -27,7 +27,8 @@ use tokio::time::{Instant, MissedTickBehavior, interval};
 
 use self::buffer::Buffers;
 use self::lane::{Draw, Lane, Stop};
-use self::limit::{Groups, Share};
+use self::limit::Groups;
+pub(crate) use self::limit::Share;
 use self::reins::Reins;
 use crate::http::Http;
 use crate::lock;
@@ -158,8 +159,8 @@ impl Veins {
                 selector,
                 ext,
                 audio_only,
-                limit,
-                groups: _,
+                limit: _,
+                groups,
             } => {
                 let job = MediaJob {
                     request,
@@ -167,9 +168,8 @@ impl Veins {
                     selector,
                     ext,
                     audio_only,
-                    limit,
                 };
-                shared.draw_media(flow, lane, job);
+                shared.draw_media(flow, lane, job, &groups);
             }
             VeinOrder::Trim { flow, lane, until } => shared.trim(flow, lane, until),
             VeinOrder::Halt { flow, lane } => {
@@ -267,8 +267,10 @@ impl Shared {
         });
     }
 
-    fn draw_media(self: &Arc<Self>, flow: u64, lane: u64, job: MediaJob) {
+    fn draw_media(self: &Arc<Self>, flow: u64, lane: u64, job: MediaJob, groups: &[u64]) {
         let stop = MediaStop::new();
+        let share = self.groups.share(groups);
+        let runtime = Handle::current();
         lock(&self.table).media.insert(
             flow,
             MediaRunning {
@@ -278,52 +280,68 @@ impl Shared {
         );
         let shared = Arc::clone(self);
         let data = Arc::clone(&self.data);
+        let http = Arc::clone(&self.http);
         spawn_blocking(move || {
             let url = job.request.url.clone();
             let mut began = false;
+            let mut reported_total: Option<u64> = None;
             let mut last_beat: Option<Instant> = None;
             let mut last_done: u64 = 0;
 
-            let result = media::download(&job, Some(data.as_path()), &stop, |progress| {
-                last_done = progress.done;
-                if !began {
-                    began = true;
-                    let table = lock(&shared.table);
-                    shared.tell(
-                        &table,
-                        VeinReport::Began {
-                            flow,
-                            lane,
-                            answer: Answer {
-                                status: 200,
-                                url: url.clone(),
-                                size: progress.total,
-                                ..Answer::default()
+            let result = media::download(
+                &job,
+                Some(data.as_path()),
+                &http,
+                &runtime,
+                share,
+                &stop,
+                |progress| {
+                    last_done = progress.done;
+                    let total_grew = progress
+                        .total
+                        .is_some_and(|t| reported_total.is_none_or(|prev| t > prev));
+                    if !began || total_grew {
+                        began = true;
+                        if let Some(t) = progress.total {
+                            reported_total = Some(t);
+                        }
+                        let table = lock(&shared.table);
+                        shared.tell(
+                            &table,
+                            VeinReport::Began {
+                                flow,
+                                lane,
+                                answer: Answer {
+                                    status: 200,
+                                    url: url.clone(),
+                                    size: progress.total,
+                                    ..Answer::default()
+                                },
                             },
-                        },
-                    );
-                    shared.tell(
-                        &table,
-                        VeinReport::Moved(vec![Place {
-                            flow,
-                            lane,
-                            at: progress.done,
-                        }]),
-                    );
-                    last_beat = Some(Instant::now());
-                } else if last_beat.is_none_or(|at| at.elapsed() >= BEAT) {
-                    let table = lock(&shared.table);
-                    shared.tell(
-                        &table,
-                        VeinReport::Moved(vec![Place {
-                            flow,
-                            lane,
-                            at: progress.done,
-                        }]),
-                    );
-                    last_beat = Some(Instant::now());
-                }
-            });
+                        );
+                        shared.tell(
+                            &table,
+                            VeinReport::Moved(vec![Place {
+                                flow,
+                                lane,
+                                at: progress.done,
+                            }]),
+                        );
+                        last_beat = Some(Instant::now());
+                    } else if last_beat.is_none_or(|at| at.elapsed() >= BEAT) {
+                        let table = lock(&shared.table);
+                        shared.tell(
+                            &table,
+                            VeinReport::Moved(vec![Place {
+                                flow,
+                                lane,
+                                at: progress.done,
+                            }]),
+                        );
+                        last_beat = Some(Instant::now());
+                    }
+                },
+            );
 
             let mut table = lock(&shared.table);
             match result {
