@@ -236,7 +236,7 @@ pub fn World.claim(mut w: World, c: Claim) -> Claimed {
     }
     let n: u64 = 1
     let part = path_in(c.folder, part_name(c.name, c.ending))
-    while w.has_file(part) || w.folders.contains(pieces_folder(part)) {
+    while w.has_file(part) || w.folders.contains(pieces_folder(part)) || w.folders.contains(media_folder(part)) {
         n += 1
         part = path_in(c.folder, part_name(numbered_name(c.name, n), c.ending))
     }
