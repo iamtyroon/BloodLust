@@ -12,6 +12,7 @@ Browser:
 - Files on FTP servers are downloaded like all others, in several parts and with a pause.
 - A look into a zip before it is downloaded, and the files that a web page and the pages behind it lead to.
 - What the browser has loaded comes first: BloodLust asks for it with the same headers, reads the list of a stream itself, and finds files that a page puts together.
+- The bar says so when there is no video on a page, instead of sending the page.
 - Streams that keep their sound apart are saved with it.
 - Subtitles of a video are put into it, where a player can turn them on, and can be saved as SRT files.
 

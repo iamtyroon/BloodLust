@@ -211,10 +211,12 @@
 		fill();
 		/** Asks once which qualities there are. It begins when the pointer comes near, so that the list is there sooner. */
 		let looked;
+		let nothing = "";
 		const look = () => {
 			looked ??= choices.some(({ many }) => many)
 				? ask({ playing: video.currentSrc, page: location.href, look: true }).then((found) => {
-						if (!found?.length) return;
+						nothing = typeof found === "string" ? found : "";
+						if (nothing || !found?.length) return;
 						rows = found;
 						fill();
 					})
@@ -238,6 +240,13 @@
 			await look();
 			clearTimeout(wait);
 			bar.busy = false;
+			if (nothing) {
+				words.textContent = nothing;
+				hideAt = Date.now() + STAYS;
+				// The next press asks again.
+				looked = undefined;
+				return;
+			}
 			words.textContent = said;
 			if (rows.length === 1) send(rows[0]);
 			else fold(false);

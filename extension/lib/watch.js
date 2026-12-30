@@ -18,6 +18,7 @@ const WATCHED = { urls: ["http://*/*", "https://*/*"], types: ["media", "xmlhttp
 /** Streams of one page that are asked for their qualities at once. */
 const MOST_ASKED = 4;
 const EVERYWHERE = ["http://*/*", "https://*/*"];
+const NO_VIDEO = "BloodLust found no video on this page.";
 const NOWHERE = "The page keeps this in its own memory. What it has loaded is behind the button of BloodLust in the browser.";
 const PICTURE = "The page keeps this picture in its own memory, where BloodLust cannot reach it.";
 
@@ -138,16 +139,19 @@ export function start(api, fetch = undefined) {
 		const { spared } = await load(api);
 		return texts(await found.of(tab.id)).filter((one) => !isSpared([hostOf(one.url)], spared));
 	};
-	/** What a person can choose from, as `{ url, name, size, quality }`. A file is what it is. */
+	/** What a person can choose from, as `{ url, name, size, quality }`, or the words for why there is nothing. A file is what it is. */
 	const lookForBar = async (message, sender) => {
 		const settings = await load(api);
 		const door = new Door(settings, fetch);
 		const list = await played(message, sender);
+		// Whether BloodLust has answered, and knows of nothing.
+		let isEmpty = false;
 		const rows = await Promise.all(
 			list.slice(0, MOST_ASKED).map(async (one) => {
 				if (!hasQualities(one)) return [{ url: one.url, name: one.name, size: one.size === null ? "" : size(one.size), quality: "" }];
 				const [link] = await linksFor(one, sender);
-				const all = await door.qualities(link).catch(() => []);
+				const all = await door.qualities(link).catch(() => undefined);
+				isEmpty = all?.length === 0;
 				return qualitiesOf(one, all ?? []).map(({ label, size: bytes }) => ({ url: one.url, name: label, size: bytes ? size(bytes) : "", quality: label }));
 			}),
 		);
@@ -157,6 +161,7 @@ export function start(api, fetch = undefined) {
 		const files = (await textsOf(sender)).map((one) => ({ url: one.url, name: one.name, size: one.size === null ? "" : size(one.size), quality: "", text: true }));
 		// The video itself stays in the list when nothing is known of its qualities.
 		if (films.length === 0 && files.length > 0) films.push(...list.map((one) => ({ url: one.url, name: one.name || sender.tab.title, size: "", quality: "" })));
+		if (isEmpty && list.length === 1 && list[0].kind === "page" && files.length === 0) return NO_VIDEO;
 		return [...films, ...files];
 	};
 	const linksFor = async (one, sender) => {

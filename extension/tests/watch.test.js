@@ -354,6 +354,10 @@ test("the bar lists every quality once, and the one that is picked goes along", 
 		["720p MP4", ""],
 		["Audio only (MP3)", "4.0 MB"],
 	]);
+	// Nothing is on the page, or nobody could say.
+	assert.equal((await run({ look: true }, [], () => [])).answer, "BloodLust found no video on this page.");
+	assert.deepEqual((await run({ look: true }, [])).answer, []);
+	assert.deepEqual((await run({ look: true }, [kept[0]], () => [])).answer, []);
 	// The page has loaded the list of all and one of them, and a stream has no other kinds of file.
 	const streams = await run({ look: true }, kept, (url) => (url.endsWith("master.m3u8") ? FROM_PAGE : [FROM_PAGE[0]]));
 	assert.deepEqual(names(streams), [["1080p", "90.0 MB"], ["720p", ""]]);
