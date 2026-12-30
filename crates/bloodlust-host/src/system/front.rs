@@ -10,7 +10,7 @@ pub fn to_the_top(title: &'static str) {
     let _ = std::thread::Builder::new()
         .name("front".into())
         .stack_size(256 * 1024)
-        .spawn(move || windows::raise(title));
+        .spawn(move || windows::raise(windows::CLASS, title));
     #[cfg(not(windows))]
     let _ = title;
 }
@@ -29,16 +29,16 @@ mod windows {
     };
 
     /// How Rune calls its windows.
-    const CLASS: &str = "RuneWindow";
+    pub(super) const CLASS: &str = "RuneWindow";
     /// A window that comes back from the tray needs a moment.
     const LOOK: Duration = Duration::from_millis(100);
     const TRIES: usize = 30;
     const MOST: usize = 16;
 
-    pub(super) fn raise(title: &str) {
+    pub(super) fn raise(class: &str, title: &str) {
         for _ in 0..TRIES {
             sleep(LOOK);
-            let seen = own(title);
+            let seen = own(class, title);
             for &window in &seen {
                 lift(window);
             }
@@ -50,11 +50,8 @@ mod windows {
 
     /// The windows of this program with this title that can be seen.
     #[expect(unsafe_code, reason = "std knows no windows")]
-    fn own(title: &str) -> Vec<HWND> {
-        let [class, title] = [CLASS, title].map(|text| {
-            let end = std::iter::once(0);
-            text.encode_utf16().chain(end).collect::<Vec<u16>>()
-        });
+    fn own(class: &str, title: &str) -> Vec<HWND> {
+        let [class, title] = [class, title].map(wide);
         let mut seen = Vec::new();
         let mut last = null_mut();
         // They may change their order meanwhile, and nobody should go round for ever.
@@ -79,6 +76,11 @@ mod windows {
         seen
     }
 
+    /// As Windows reads it, with a zero at the end.
+    pub(super) fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
     /// Above all others for a moment, and then the first among them.
     #[expect(unsafe_code, reason = "std knows no windows")]
     fn lift(window: HWND) {
@@ -95,6 +97,72 @@ mod windows {
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
                 );
             }
+        }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use std::ptr::{null, null_mut};
+
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, GW_HWNDNEXT, GWL_EXSTYLE, GetWindow, GetWindowLongPtrW,
+        WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    };
+
+    use super::windows::{raise, wide};
+
+    const CLASS: &str = "STATIC";
+
+    #[expect(unsafe_code, reason = "std knows no windows")]
+    fn open(title: &str) -> HWND {
+        let [class, title] = [CLASS, title].map(wide);
+        // SAFETY: both texts end with a zero and outlive the call, and the rest may be null.
+        let window = unsafe {
+            CreateWindowExW(
+                0,
+                class.as_ptr(),
+                title.as_ptr(),
+                WS_POPUP | WS_VISIBLE,
+                0,
+                0,
+                9,
+                9,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null(),
+            )
+        };
+        assert!(!window.is_null());
+        window
+    }
+
+    #[expect(unsafe_code, reason = "std knows no windows")]
+    fn is_above(one: HWND, other: HWND) -> bool {
+        let mut below = one;
+        while !below.is_null() && below != other {
+            // SAFETY: the call takes plain values, and refuses a window that is gone.
+            below = unsafe { GetWindow(below, GW_HWNDNEXT) };
+        }
+        below == other
+    }
+
+    #[test]
+    #[expect(unsafe_code, reason = "std knows no windows")]
+    fn a_window_comes_above_the_others_and_does_not_stay_there_for_ever() {
+        let asks = open("bloodlust asks");
+        let browser = open("bloodlust browser");
+        assert!(is_above(browser, asks));
+        raise(CLASS, "bloodlust asks");
+        assert!(is_above(asks, browser));
+        // SAFETY: the calls take plain values, and both windows are of this thread.
+        let style = unsafe { GetWindowLongPtrW(asks, GWL_EXSTYLE) };
+        assert_eq!(style & WS_EX_TOPMOST as isize, 0);
+        for window in [asks, browser] {
+            // SAFETY: as above.
+            unsafe { DestroyWindow(window) };
         }
     }
 }
