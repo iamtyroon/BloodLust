@@ -205,7 +205,10 @@ mod tests {
 
     #[test]
     fn a_larger_window_begins_further_out() {
-        let (small, large) = (middle_of_screen((100.0, 100.0)), middle_of_screen((300.0, 200.0)));
+        let (small, large) = (
+            middle_of_screen((100.0, 100.0)),
+            middle_of_screen((300.0, 200.0)),
+        );
         let ((x, y), (left, top)) = (small.unwrap(), large.unwrap());
         assert!((x - left - 100.0).abs() < 0.01 && (y - top - 50.0).abs() < 0.01);
     }
