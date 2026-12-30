@@ -2,7 +2,7 @@
 // play. It is put to sleep whenever nothing happens, so whatever has to last is in the storage.
 
 import { Door, DoorError, inWords } from "./door.js";
-import { bare, behind, Found, hasQualities, isPlaylist, loaded, media, qualitiesOf, texts, wish } from "./found.js";
+import { bare, behind, Found, hasQualities, isPlaylist, isVague, loaded, media, mediaInside, qualitiesOf, texts, wish } from "./found.js";
 import { usable, withSecrets, worthKeeping } from "./links.js";
 import { linksOnPage } from "./page.js";
 import { hostOf, isSpared, isWithoutAccount, mayShowVideo, staysFor } from "./rules.js";
@@ -80,6 +80,26 @@ export function start(api, fetch = undefined) {
 		WATCHED,
 		["responseHeaders"],
 	);
+	// Only Firefox and its kin let an extension see what comes, and there nothing is asked for twice.
+	if (api.webRequest.filterResponseData) {
+		api.webRequest.onHeadersReceived.addListener(
+			(answer) => {
+				if (answer.tabId < 0 || media(answer) || !isVague(answer)) return;
+				const headers = open.get(answer.requestId);
+				const filter = api.webRequest.filterResponseData(answer.requestId);
+				filter.ondata = ({ data }) => {
+					// The page gets it at once, and all that follows goes past us.
+					filter.write(data);
+					filter.disconnect();
+					const one = mediaInside(answer, new Uint8Array(data, 0, Math.min(data.byteLength, 16)));
+					if (one) found.add(answer.tabId, headers ? { ...one, sent: worthKeeping(headers) } : one);
+				};
+				filter.onstop = () => filter.disconnect();
+			},
+			WATCHED,
+			["blocking", "responseHeaders"],
+		);
+	}
 	api.webNavigation.onCommitted.addListener(({ tabId, frameId }) => {
 		if (frameId === 0) found.clear(tabId);
 	});

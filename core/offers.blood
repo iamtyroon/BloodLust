@@ -33,6 +33,7 @@ priv fn Found.over(move f: Found, old: Found) -> Found {
     if f.link.name.trim().is_empty() { f.link.name = old.link.name.clone() }
     if f.link.page.is_empty() { f.link.page = old.link.page.clone() }
     if f.link.headers.is_empty() { f.link.headers = old.link.headers.clone() }
+    if !f.link.stream { f.link.stream = old.link.stream }
     if f.link.quality.is_empty() { f.link.quality = old.link.quality.clone() }
     f
 }
@@ -168,8 +169,8 @@ priv fn Candidate.learn(mut c: Candidate, more: Found) {
 
 priv fn Engine.candidate(mut e: Engine, move a: Address, d: DraftState) -> Candidate {
     e.last_key += 1
-    let link = if d.known.get_view(a.url) is .Some(f) { f.link.clone() } else { Link { url: a.url.clone(), name: "", page: "", headers: [], quality: "" } }
-    let stream = is_playlist("", a.url)
+    let link = if d.known.get_view(a.url) is .Some(f) { f.link.clone() } else { Link { url: a.url.clone(), name: "", page: "", headers: [], quality: "", stream: false } }
+    let stream = link.stream || is_playlist("", a.url)
     let name = file_name(NameHints { given: link.name.clone(), url: a.url.clone() })
     let item = DraftItem {
         key: e.last_key, url: a.url.clone(), name: if stream { stream_name(name) } else { name }, folder: "", kind: if stream { .Stream } else { .File },
@@ -445,7 +446,7 @@ priv fn Candidate.is_known(mut c: Candidate, move fault: Option<Fault>, hope: bo
 }
 
 priv fn Engine.draft_looked(mut e: Engine, mut d: DraftState, i: u64, move a: Answer) {
-    if is_page(a, d.items[i].item.url) || is_dash(a, d.items[i].item.url) {
+    if is_page(a, d.items[i].item.url) && !d.items[i].found.link.stream || is_dash(a, d.items[i].item.url) {
         d.items[i].probing_media = true
         return e.ask_media(d, i)
     }
@@ -456,7 +457,7 @@ priv fn Engine.draft_looked(mut e: Engine, mut d: DraftState, i: u64, move a: An
 }
 
 priv fn Candidate.read_answer(mut c: Candidate, move a: Answer) {
-    let stream = is_playlist(a.media, c.item.url)
+    let stream = c.found.link.stream || is_playlist(a.media, c.item.url)
     c.media = []
     c.media_title = ""
     if !stream {

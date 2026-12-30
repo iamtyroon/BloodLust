@@ -149,8 +149,9 @@ impl Bridge {
         let Some(host) = self.host() else {
             return;
         };
+        let stream = link.stream;
         let request = request_of(link);
-        if is_playlist(&request.url) {
+        if stream || is_playlist(&request.url) {
             // The list that the browser has played says it all, and faster than anybody else.
             let limit = MOST_OF_A_LIST;
             host.call(HostCall::Text { request, limit }, move |reply| {

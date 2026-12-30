@@ -407,3 +407,39 @@ test("a film that a page puts together itself is found by its files, but not by 
 	const answer = await new Promise((next) => api.runtime.onMessage.fire({ playing: "blob:https://a.org/1", page: tab.url }, { tab, url: tab.url }, next));
 	assert.deepEqual(answer.map(({ name }) => name), ["film.mp4"]);
 });
+
+test("a film is known by its first bytes, and the page gets all of it", async () => {
+	const api = browser({ settings: { bar: true } });
+	const filters = [];
+	api.webRequest.filterResponseData = () => {
+		const own = { written: [], write: (data) => own.written.push(data), disconnect: () => (own.gone = true) };
+		filters.push(own);
+		return own;
+	};
+	const { heard, fetch } = door(204);
+	start(api, fetch);
+	const comes = async (url, type, text, more = {}) => {
+		const answer = { tabId: 1, requestId: url, url, method: "GET", type: "xmlhttprequest", statusCode: 200, responseHeaders: [{ name: "Content-Type", value: type }], ...more };
+		const before = filters.length;
+		await api.webRequest.onHeadersReceived.fire(answer);
+		if (filters.length === before) return false;
+		const data = Uint8Array.from(text, (one) => one.charCodeAt(0)).buffer;
+		filters.at(-1).ondata({ data });
+		assert.deepEqual([filters.at(-1).written, filters.at(-1).gone], [[data], true]);
+		return true;
+	};
+	assert.equal(await comes("https://a.org/get?list=1", "text/html; charset=utf-8", "\u00ef\u00bb\u00bf#EXTM3U\n#EXTINF:4,\n"), true);
+	assert.equal(await comes("https://a.org/words", "text/plain", "What is #EXTM3U?"), true);
+	assert.equal(await comes("https://a.org/film", "application/octet-stream", "\0\0\0\u0020ftypisom"), true);
+	// What says plainly what it is, and what does not begin at its beginning, is left alone.
+	assert.equal(await comes("https://a.org/data", "application/json", "#EXTM3U"), false);
+	assert.equal(await comes("https://a.org/sent", "text/plain", "#EXTM3U", { method: "POST" }), false);
+	assert.equal(await comes("https://a.org/later", "text/plain", "#EXTM3U", { statusCode: 206, responseHeaders: [{ name: "Content-Range", value: "bytes 100-200/300" }] }), false);
+	await new Promise((next) => setTimeout(next, 20));
+	const kept = api.storage.session.kept["found:1"].map(({ url, kind, name }) => [url, kind, name]);
+	assert.deepEqual(kept, [["https://a.org/get?list=1", "stream", "get"], ["https://a.org/film", "video", "film.mp4"]]);
+	const tab = { id: 1, url: "https://a.org/film", title: "The crypt" };
+	await new Promise((next) => api.runtime.onMessage.fire({ playing: "blob:https://a.org/1", page: tab.url, take: "https://a.org/get?list=1" }, { tab, url: tab.url }, next));
+	const [link] = heard.at(-1).body.offer.links;
+	assert.deepEqual([link.name, link.stream], ["The crypt", true]);
+});

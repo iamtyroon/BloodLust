@@ -27,7 +27,10 @@ export function usable(wishes) {
  * the same address, and then the server hears that once more.
  */
 export async function withSecrets(api, wishes, { page = "", storeId, agent = globalThis.navigator.userAgent }) {
-	return Promise.all(wishes.map(({ url, name = "", sent }) => (sent ? again({ url, name, sent }) : link(api, { url, name, page, storeId, agent }))));
+	return Promise.all(wishes.map(async ({ url, name = "", sent, stream = false }) => ({
+		...(sent ? again({ url, name, sent }) : await link(api, { url, name, page, storeId, agent })),
+		...(stream && { stream }),
+	})));
 }
 
 function again({ url, name, sent }) {

@@ -37,6 +37,30 @@ export function media({ url, statusCode, responseHeaders = [] }) {
 	return !text && size !== null && size < SMALLEST ? undefined : { url, kind, size, name };
 }
 
+/** What servers call a file that they know nothing about. Many scripts say HTML where they send something else. */
+const VAGUE = /^(|text\/(plain|html)|(application|binary)\/(octet-stream|x-binary|binary|force-download))$/;
+const LIST = "#EXTM3U";
+
+/** Whether the first bytes of an answer may say more than its server does. */
+export function isVague({ method, type, statusCode, responseHeaders = [] }) {
+	const header = (name) => responseHeaders.find((one) => one.name.toLowerCase() === name)?.value ?? "";
+	// The beginning is only in the first part of a file.
+	const begins = statusCode === 200 || (statusCode === 206 && /^bytes 0-/.test(header("content-range")));
+	return method === "GET" && type !== "main_frame" && begins && VAGUE.test(header("content-type").split(";")[0].trim().toLowerCase());
+}
+
+/** What an answer is by its first `bytes`, in the form of `media`, or nothing when it is no film. */
+export function mediaInside(answer, bytes) {
+	const words = String.fromCharCode(...bytes.slice(0, 16));
+	const name = fileName(new URL(answer.url).pathname);
+	if (words.replace(/^\u00ef\u00bb\u00bf/, "").trimStart().startsWith(LIST)) return { url: answer.url, kind: "stream", size: null, name, inside: true };
+	const ending = words.slice(4, 8) === "ftyp" ? "mp4" : words.startsWith("\u001aE\u00df\u00a3") ? "webm" : undefined;
+	if (!ending) return undefined;
+	const named = /\.\w{2,4}$/.test(name) ? name : `${name || "video"}.${ending}`;
+	const one = media({ ...answer, responseHeaders: [...answer.responseHeaders.filter((own) => own.name.toLowerCase() !== "content-type"), { name: "Content-Type", value: `video/${ending}` }] });
+	return one && { ...one, name: named };
+}
+
 function fileName(path) {
 	const last = path.split("/").findLast(Boolean) ?? "";
 	try {
@@ -78,13 +102,13 @@ export const hasQualities = ({ kind }) => kind === "stream" || kind === "page";
  * Those of `all` that BloodLust can load of `one`. The list of a stream only tells how many lines
  * there are, and not what else could be made of it.
  */
-export function qualitiesOf({ kind, url }, all) {
-	if (kind !== "stream" || !/\.m3u8$/i.test(new URL(url).pathname)) return all;
+export function qualitiesOf({ kind, url, inside }, all) {
+	if (kind !== "stream" || !(inside || /\.m3u8$/i.test(new URL(url).pathname))) return all;
 	return all.filter(({ label }) => /^\d+p\b/.test(label)).map(({ label, size }) => ({ label: label.split(" ")[0], size }));
 }
 
 /** The title of the page says more than `master.m3u8`. */
-export const wish = ({ url, kind, name, sent }, title) => ({ url, name: kind === "stream" ? title : name, sent });
+export const wish = ({ url, kind, name, sent, inside = false }, title) => ({ url, name: kind === "stream" ? title : name, sent, stream: inside });
 
 /**
  * The list with one more, or the same list when nothing is new. Addresses that only differ after

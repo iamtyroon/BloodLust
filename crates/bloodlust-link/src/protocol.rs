@@ -190,6 +190,9 @@ pub struct Link {
     /// The quality that a person has picked in the browser, or empty. An older extension has none.
     #[serde(default)]
     pub quality: String,
+    /// The browser has seen that it is the list of a stream, whatever its server calls it.
+    #[serde(default)]
+    pub stream: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

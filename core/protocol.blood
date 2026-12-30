@@ -159,6 +159,8 @@ pub struct Link {
     pub headers: Vec<Header>
     /// The quality that a person has picked in the browser, or empty.
     pub quality: str
+    /// The browser has seen that it is the list of a stream, whatever its server calls it.
+    pub stream: bool
 }
 
 @derive(std.Json, std.Eq, std.Show)
