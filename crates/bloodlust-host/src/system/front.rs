@@ -11,11 +11,7 @@ pub fn to_the_top(title: &'static str) {
     let _ = std::thread::Builder::new()
         .name("front".into())
         .stack_size(256 * 1024)
-        .spawn(move || {
-            if !windows::is_screen_taken() {
-                windows::raise(windows::CLASS, title);
-            }
-        });
+        .spawn(move || windows::raise(windows::CLASS, title, windows::is_screen_taken));
     #[cfg(not(windows))]
     let _ = title;
 }
@@ -58,9 +54,13 @@ mod windows {
         known && taken.contains(&state)
     }
 
-    pub(super) fn raise(class: &str, title: &str) {
+    /// `is_taken` is asked each time, since a game may start while this waits for the window.
+    pub(super) fn raise(class: &str, title: &str, is_taken: impl Fn() -> bool) {
         for _ in 0..TRIES {
             sleep(LOOK);
+            if is_taken() {
+                return;
+            }
             let seen = own(class, title);
             for &window in &seen {
                 lift(window);
@@ -178,7 +178,9 @@ mod tests {
         let asks = open("bloodlust asks");
         let browser = open("bloodlust browser");
         assert!(is_above(browser, asks));
-        raise(CLASS, "bloodlust asks");
+        raise(CLASS, "bloodlust asks", || true);
+        assert!(is_above(browser, asks));
+        raise(CLASS, "bloodlust asks", || false);
         assert!(is_above(asks, browser));
         // SAFETY: the calls take plain values, and both windows are of this thread.
         let style = unsafe { GetWindowLongPtrW(asks, GWL_EXSTYLE) };
