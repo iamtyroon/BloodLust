@@ -54,7 +54,8 @@ impl Texts<'_> {
 
     /// First what the film is spoken in and English, and not too many.
     fn wanted(&self) -> Vec<&str> {
-        let is_first = |own: &str| Some(own) == self.spoken || own == "en" || own.starts_with("en-");
+        let is_first =
+            |own: &str| Some(own) == self.spoken || own == "en" || own.starts_with("en-");
         let mut all: Vec<&str> = self
             .written
             .iter()
