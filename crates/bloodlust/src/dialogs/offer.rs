@@ -100,9 +100,11 @@ fn body(state: &State, look: &Look, draft: &Draft, form: &Form) -> El {
         .w_full()
         .child(below(space::TIGHT).child(links).child(hint))
         .children(match &*draft.items {
-            [] => Some(
-                Button::quiet(look, "offer/file", "Open a file with links").on_press(open_links),
-            ),
+            [] => {
+                let open = Button::quiet(look, "offer/file", "Open a file with links");
+                let open = open.with(Sign::Folder).on_press(open_links);
+                Some(rune::row().ml(-space::GAP).child(open))
+            }
             [only] => Some(one(state, look, form, only)),
             many => Some(list(look, draft, many)),
         })
