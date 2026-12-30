@@ -27,6 +27,8 @@ enum Kind {
     Unsized,
     /// It sends files only as text.
     Text,
+    /// It greets with empty lines, and never comes to an end.
+    Endless,
 }
 
 struct Server {
@@ -63,6 +65,11 @@ impl Server {
 fn talk(kind: Kind, wire: TcpStream, heard: &Mutex<Vec<String>>) -> Option<()> {
     let mut out = wire.try_clone().ok()?;
     let mut say = move |words: &str| out.write_all(format!("{words}\r\n").as_bytes()).ok();
+    if kind == Kind::Endless {
+        say("220-Welcome")?;
+        while say("").is_some() {}
+        return None;
+    }
     say("220-Welcome\r\n 220 is no end\r\n220 Ready")?;
     let (mut user, mut data, mut from) = (String::new(), None, 0);
     for line in BufReader::new(wire).lines().map_while(Result::ok) {
@@ -154,6 +161,10 @@ fn a_look_at_a_file_says_what_http_would_say() {
         refused(Server::start(Kind::Text).url("pub/a%20file.bin")),
         None
     );
+    let HostReply::Failed(trouble) = look(&rig, Server::start(Kind::Endless).url("a")) else {
+        panic!("it came to an end");
+    };
+    assert_eq!(trouble.kind, TroubleKind::Large);
     // A line break in a path is no command.
     assert_eq!(refused(server.url("a%0D%0ADELE%20b")), None);
     assert!(!server.heard("DELE b"));

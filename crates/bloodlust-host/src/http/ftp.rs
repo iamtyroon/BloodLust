@@ -2,6 +2,7 @@
 //! and a body. So downloads go on from where they were here, too, and in several parts.
 
 use std::io::{self, ErrorKind};
+use std::iter;
 use std::time::{Duration, UNIX_EPOCH};
 
 use bloodlust_link::protocol::{Answer, Request, TroubleKind};
@@ -169,7 +170,8 @@ impl Talk {
     }
 
     async fn say_of(&mut self, command: &str, path: &[u8]) -> Result<(u16, String)> {
-        self.send(&[command.as_bytes(), b" ", path, b"\r\n"].concat())
+        let path = doubled(path);
+        self.send(&[command.as_bytes(), b" ", &path, b"\r\n"].concat())
             .await
     }
 
@@ -201,10 +203,12 @@ impl Talk {
         let mut read = 0;
         loop {
             let line = self.line().await?;
+            // Before the ends are cut off, or empty ones would go on for ever.
             read += line.len();
             if read > MOST_WORDS {
                 return Err(trouble(TroubleKind::Large, "an answer with too many words"));
             }
+            let line = line.trim_end();
             let code: Option<u16> = line.get(..3).and_then(|code| code.parse().ok());
             let more = line.get(3..4) == Some("-");
             match (code, open) {
@@ -222,7 +226,7 @@ impl Talk {
         loop {
             if let Some(end) = self.ahead.iter().position(|byte| *byte == b'\n') {
                 let line: Vec<u8> = self.ahead.drain(..=end).collect();
-                return Ok(String::from_utf8_lossy(&line).trim_end().to_owned());
+                return Ok(String::from_utf8_lossy(&line).into_owned());
             }
             if self.ahead.len() > MOST_WORDS {
                 return Err(trouble(TroubleKind::Large, "a line without an end"));
@@ -293,9 +297,20 @@ fn date_of(text: &str) -> Option<String> {
     Some(httpdate::fmt_http_date(UNIX_EPOCH + since))
 }
 
+/// The line is one of Telnet, where this byte begins a command and two of them are the byte itself.
+fn doubled(path: &[u8]) -> Vec<u8> {
+    let twice = |byte: &u8| iter::repeat_n(*byte, if *byte == 0xff { 2 } else { 1 });
+    path.iter().flat_map(twice).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_is_no_command_of_telnet() {
+        assert_eq!(doubled(b"a/\xff\xf4b"), b"a/\xff\xff\xf4b");
+    }
 
     #[test]
     fn ports_and_dates_are_read_as_servers_write_them() {
