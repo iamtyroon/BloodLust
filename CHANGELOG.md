@@ -7,6 +7,7 @@ Browser:
 - A bar over a video that plays downloads it with one click. It can be turned off in the settings of the
   extension.
 - On Windows the question about a new download shows above the browser, and not behind it.
+
 Windows:
 
 - `bloodlust.exe` has its icon, so the taskbar and shortcuts show it.
