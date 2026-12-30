@@ -32,19 +32,32 @@ enum Found {
     Nothing(&'static str),
 }
 
+#[cfg(any(test, feature = "snap"))]
+impl Peek {
+    /// A zip that somebody has looked into.
+    pub(crate) fn into_zip(url: &str, files: Vec<Inside>) -> Self {
+        Self {
+            url: url.to_owned(),
+            found: Found::Files(files),
+        }
+    }
+}
+
 /// Whether the name is that of a zip. Many files are one and have another ending, but there nobody
 /// wants to see it.
 pub(crate) fn is_zip(item: &DraftItem) -> bool {
-    let name = item.name.as_bytes();
-    name.len()
-        .checked_sub(4)
-        .and_then(|at| name.get(at..))
-        .is_some_and(|end| end.eq_ignore_ascii_case(b".zip"))
+    has_ending(item, "zip")
+}
+
+fn has_ending(item: &DraftItem, wanted: &str) -> bool {
+    let ending = item.name.rsplit_once('.').map(|(_, ending)| ending);
+    ending.is_some_and(|ending| ending.eq_ignore_ascii_case(wanted))
 }
 
 fn is_page(item: &DraftItem) -> bool {
     let fault = item.fault.as_ref();
     fault.is_some_and(|fault| fault.kind == FaultKind::Link && fault.title == PAGE)
+        || fault.is_none() && (has_ending(item, "html") || has_ending(item, "htm"))
 }
 
 impl State {
@@ -208,20 +221,23 @@ fn list(state: &State, look: &Look, files: &[Inside]) -> El {
         figures::count(files.len(), "file", "files"),
         state.units().size(whole)
     );
-    let rows = rune::col().w_full().virtual_rows(
-        files.len(),
-        space::LINE,
-        |_: &State, at| format!("peek/{at}").into(),
-        |state: &State, at| {
-            let files = state.peek.as_ref().map(|own| &own.found);
-            let Some(Found::Files(files)) = files else {
-                return rune::el();
-            };
-            files
-                .get(at)
-                .map_or_else(rune::el, |own| row(state, &state.look(), own))
-        },
-    );
+    let rows = rune::col()
+        .w_full()
+        .growth(look.motion.rows())
+        .virtual_rows(
+            files.len(),
+            space::LINE,
+            |_: &State, at| format!("peek/{at}").into(),
+            |state: &State, at| {
+                let files = state.peek.as_ref().map(|own| &own.found);
+                let Some(Found::Files(files)) = files else {
+                    return rune::el();
+                };
+                files
+                    .get(at)
+                    .map_or_else(rune::el, |own| row(state, &state.look(), own))
+            },
+        );
     #[expect(clippy::cast_precision_loss, reason = "a handful")]
     let high = files.len().min(SEEN) as f32 * space::LINE;
     below(0.0)
