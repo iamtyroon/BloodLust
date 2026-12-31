@@ -2,7 +2,7 @@
 // play. It is put to sleep whenever nothing happens, so whatever has to last is in the storage.
 
 import { Door, DoorError, inWords } from "./door.js";
-import { bare, behind, Found, isPlaylist, media, wish } from "./found.js";
+import { behind, Found, isAt, isPlaylist, media, wish } from "./found.js";
 import { usable, withSecrets, worthKeeping } from "./links.js";
 import { linksOnPage } from "./page.js";
 import { hostOf, isSpared, staysFor } from "./rules.js";
@@ -57,9 +57,9 @@ export function start(api, fetch = undefined) {
 		{ urls: EVERYWHERE, types: ["main_frame", "sub_frame", "other"] },
 	);
 	api.webRequest.onSendHeaders.addListener(
-		({ tabId, requestId, requestHeaders }) => {
+		({ tabId, requestId, requestHeaders, timeStamp }) => {
 			if (tabId < 0) return;
-			open.set(requestId, requestHeaders);
+			open.set(requestId, { asked: timeStamp, sent: worthKeeping(requestHeaders) });
 			// Those that never got an answer.
 			if (open.size > MOST_OPEN) open.delete(open.keys().next().value);
 		},
@@ -69,10 +69,10 @@ export function start(api, fetch = undefined) {
 	);
 	api.webRequest.onResponseStarted.addListener(
 		(answer) => {
-			const headers = open.get(answer.requestId);
+			const question = open.get(answer.requestId);
 			open.delete(answer.requestId);
 			const one = answer.tabId >= 0 && media(answer);
-			if (one) found.add(answer.tabId, headers ? { ...one, sent: worthKeeping(headers) } : one);
+			if (one) found.add(answer.tabId, { ...one, ...question });
 		},
 		WATCHED,
 		["responseHeaders"],
@@ -119,9 +119,7 @@ export function start(api, fetch = undefined) {
 	};
 	/** Empty when BloodLust has it, or the words for why not. */
 	const takeForBar = async (message, sender) => {
-		// A stream may have been renewed meanwhile. Two films may differ in just that part.
-		const isIt = ({ url, kind }) => url === message.take || (kind === "stream" && bare(url) === bare(message.take));
-		const one = (await played(message, sender)).find(isIt);
+		const one = (await played(message, sender)).find((other) => isAt(other, message.take));
 		if (!one) return "The page plays something else by now.";
 		const links = await withSecrets(api, [wish(one, sender.tab.title)], {
 			page: sender.url,
