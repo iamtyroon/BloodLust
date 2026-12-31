@@ -34,6 +34,7 @@ priv fn Found.over(move f: Found, old: Found) -> Found {
     if f.link.page.is_empty() { f.link.page = old.link.page.clone() }
     if f.link.headers.is_empty() { f.link.headers = old.link.headers.clone() }
     if f.link.quality.is_empty() { f.link.quality = old.link.quality.clone() }
+    if !f.link.stream { f.link.stream = old.link.stream }
     f
 }
 
@@ -152,7 +153,7 @@ priv fn Engine.add_found(mut e: Engine, mut d: DraftState, i: u64, files: Vec<Fo
         }
         let headers = [h.clone() for h in from.link.headers if goes_along(h.name, page, url)]
         lines.push(url.clone())
-        d.known.insert(url.clone(), Found { address, link: Link { url, name: "", page: file.page.clone(), headers, quality: "" } })
+        d.known.insert(url.clone(), Found { address, link: Link { url, name: "", page: file.page.clone(), headers, quality: "", stream: false } })
     }
     if open > 0 {
         let words = if open == 1 { "1 file was" } else { "$open files were" }
@@ -203,6 +204,7 @@ priv fn Candidate.learn(mut c: Candidate, more: Found) {
     }
     c.found = found
     c.turn += 1
+    if c.found.link.stream { c.item.kind = .Stream }
     if !c.named && !c.found.link.name.trim().is_empty() {
         let name = file_name(NameHints { given: c.found.link.name.clone(), url: c.item.url.clone() })
         c.item.name = if c.item.kind is .Stream { stream_name(name) } else { name }
@@ -212,9 +214,9 @@ priv fn Candidate.learn(mut c: Candidate, more: Found) {
 
 priv fn Engine.candidate(mut e: Engine, move a: Address, d: DraftState) -> Candidate {
     e.last_key += 1
-    let link = if d.known.get_view(a.url) is .Some(f) { f.link.clone() } else { Link { url: a.url.clone(), name: "", page: "", headers: [], quality: "" } }
+    let link = if d.known.get_view(a.url) is .Some(f) { f.link.clone() } else { Link { url: a.url.clone(), name: "", page: "", headers: [], quality: "", stream: false } }
     // Nothing else has a quality.
-    let stream = !link.quality.is_empty() || is_playlist("", a.url)
+    let stream = link.stream || !link.quality.is_empty() || is_playlist("", a.url)
     let name = file_name(NameHints { given: link.name.clone(), url: a.url.clone() })
     let item = DraftItem {
         key: e.last_key, url: a.url.clone(), name: if stream { stream_name(name) } else { name }, folder: "", kind: if stream { .Stream } else { .File },

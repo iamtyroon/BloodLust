@@ -204,6 +204,7 @@ priv fn read_link(n: std.json.DocNode) -> Option<Link> {
         page: str_at(n, "page")?,
         headers: read_list(n.get("headers")?, { x => read_header(x) })?,
         quality: str_at(n, "quality") ?? "",
+        stream: bool_at(n, "stream") ?? false,
     })
 }
 

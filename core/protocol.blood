@@ -179,6 +179,8 @@ pub struct Link {
     pub headers: Vec<Header>
     /// The quality that was chosen for a stream, as in `Quality.label`, or empty.
     pub quality: str
+    /// The browser has seen that it is the list of a stream, whatever its server calls it.
+    pub stream: bool
 }
 
 /// One that a stream can be loaded in.

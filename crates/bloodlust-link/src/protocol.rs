@@ -225,6 +225,10 @@ pub struct Link {
     /// browser says it.
     #[serde(default)]
     pub quality: String,
+    /// The browser has seen that it is the list of a stream, whatever its server calls it. Not every
+    /// browser says it.
+    #[serde(default)]
+    pub stream: bool,
 }
 
 /// One that a stream can be loaded in.

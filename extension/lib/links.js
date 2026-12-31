@@ -27,19 +27,19 @@ export function usable(wishes) {
  * the same address, and then the server hears that once more.
  */
 export async function withSecrets(api, wishes, { page = "", storeId, agent = globalThis.navigator.userAgent }) {
-	return Promise.all(wishes.map(({ url, name = "", sent }) => (sent ? again({ url, name, sent }) : link(api, { url, name, page, storeId, agent }))));
+	return Promise.all(wishes.map(({ url, name = "", sent, stream }) => (sent ? again({ url, name, sent, stream }) : link(api, { url, name, stream, page, storeId, agent }))));
 }
 
-function again({ url, name, sent }) {
+function again({ url, name, sent, stream }) {
 	const isPage = (header) => header.name.toLowerCase() === "referer";
-	return { url, name, page: sent.find(isPage)?.value ?? "", headers: sent.filter((header) => !isPage(header)) };
+	return { url, name, stream, page: sent.find(isPage)?.value ?? "", headers: sent.filter((header) => !isPage(header)) };
 }
 
-async function link(api, { url, name, page, storeId, agent }) {
+async function link(api, { url, name, stream, page, storeId, agent }) {
 	const headers = [{ name: "User-Agent", value: agent }];
 	const cookie = await cookies(api, url, storeId);
 	if (cookie) headers.push({ name: "Cookie", value: cookie });
-	return { url, name, page: referrer(url, page), headers };
+	return { url, name, page: referrer(url, page), headers, ...(stream && { stream }) };
 }
 
 async function cookies(api, url, storeId) {

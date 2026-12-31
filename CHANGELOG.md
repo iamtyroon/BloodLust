@@ -7,6 +7,9 @@ The extension:
 - The bar over a video lists the qualities of a stream, and BloodLust loads the one that you choose.
 - For a video or a stream that a page has played, the server hears the same headers from BloodLust as from the
   browser before.
+- In Firefox and its kin a stream or a film is known by its first bytes, too, where a server does not say what it
+  sends.
+- The bar finds the files of a video that the page puts together itself, and not only its streams.
 
 ## 1.1.0 (2026-12-31)
 
