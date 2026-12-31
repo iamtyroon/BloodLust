@@ -113,9 +113,10 @@ export function start(api, fetch = undefined) {
 				return { one, qualities: (await door.qualities(link).catch(() => [])) ?? [] };
 			}),
 		);
-		// A player loads the list of all qualities, and after that the one it plays.
-		const inside = new Set(all.flatMap(({ qualities }) => qualities.map(({ url }) => bare(url))));
-		const whole = all.filter(({ one, qualities }) => qualities.length > 0 || !inside.has(bare(one.url)));
+		// A player loads the list of all qualities, and after that the one it plays. Two films may differ in
+		// what comes after the question mark.
+		const inside = new Set(all.flatMap(({ qualities }) => qualities.map(({ url }) => url)));
+		const whole = all.filter(({ one, qualities }) => qualities.length > 0 || !inside.has(one.url));
 		return whole.flatMap(({ one: { url, name }, qualities }) => {
 			if (qualities.length === 0) return [{ url, name, quality: "" }];
 			return qualities.map(({ label }) => ({ url, name: whole.length === 1 ? label : `${label}, ${name}`, quality: label }));

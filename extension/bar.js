@@ -233,6 +233,8 @@
 				take.disabled = true;
 				hideAt = Date.now() + LIST_STAYS;
 				await look();
+				// Somebody has closed it, or something else plays by now.
+				if (shown?.host !== host) return;
 				words.textContent = said;
 				take.disabled = false;
 			}

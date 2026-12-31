@@ -266,3 +266,57 @@ test "the quality that was chosen in the browser is the one that is loaded" {
         assert d.kind is .Stream && d.status is .Finished && d.done == 1_000 && w.wrong == ""
     }
 }
+
+priv fn World.offers(mut w: World, quality: str, quiet: bool) {
+    let offer = from_browser(S, "")
+    offer.links[0].quality = quality.clone()
+    w.send(.Offer { value: Offer { quiet, ..offer } })
+}
+
+test "the quality that was chosen last counts, however fast somebody is" {
+    let w = in_two()
+    w.offers("720p · 500 kbit/s", false)
+    w.rest()
+    w.offers("1080p · 900 kbit/s", false)
+    w.send(.AcceptDraft { start: .Later })
+    assert w.e.list.view(1) is .Some(i) && i.stream is .Some(j) && j.label == "1080p · 900 kbit/s" && w.wrong == ""
+}
+
+test "a quality that is gone is never replaced by another one without a word" {
+    let w = in_two()
+    w.offers("480p · 200 kbit/s", false)
+    w.rest()
+    let key: u32 = 0
+    if w.window.draft is .Some(d) {
+        assert d.items[0].fault == .Some(quality_fault()) && !d.items[0].chosen
+        key = d.items[0].key
+    }
+    w.send(.EditDraft(.Variant { key, variant: 1 }))
+    w.rest()
+    assert w.window.draft is .Some(d) && d.items[0].fault is .None && d.items[0].chosen && d.items[0].variant == 1 && w.wrong == ""
+}
+
+test "another quality of a stream is another download, and the same one is not" {
+    let w = in_two()
+    w.frozen = true
+    for quality in ["720p · 500 kbit/s", "720p · 500 kbit/s", "1080p · 900 kbit/s"] { w.offers(quality, true) }
+    assert w.window.order.len() == 2 && w.wrong == ""
+}
+
+test "the browser hears of the qualities behind a login after a new start, too" {
+    let w = in_two()
+    w.send(.SaveSite { value: Site { id: 0, host: "a.org", connections: 0, limit: 0, user_agent: "", user: "me", password: "word", has_password: true } })
+    w.rest()
+    w.quit()
+    w.open()
+    w.calls = []
+    w.send(.AskQualities { number: 5, link: from_browser(S, "").links[0].clone() })
+    assert !(w.calls.any { c => c.1 is .Text { .. } })
+    let asked: Vec<str> = []
+    for _ in 0..50u64 {
+        for c in w.calls { if c.1 is .Text { request, .. } { asked.push(request.password.clone()) } }
+        if !asked.is_empty() || !w.step() { break }
+    }
+    w.rest()
+    assert asked.any({ p => p == "word" }) && w.window.qualities.any({ q => q.0 == 5 && q.1.len() == 2 }) && w.wrong == ""
+}

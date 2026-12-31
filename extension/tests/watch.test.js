@@ -302,7 +302,7 @@ test("the bar lists each stream in all of its qualities, and none is lost", asyn
 	const qualities = { one: ["1080p", "720p"], two: ["1080p"] };
 	const run = async (names, message, answers = true) => {
 		const api = browser({ settings: { bar: true } });
-		api.storage.session.kept["found:2"] = names.map(stream);
+		api.storage.session.kept["found:2"] = names.map((name) => (typeof name === "string" ? stream(name) : name));
 		const offers = [];
 		const fetch = async (url, { body }) => {
 			const asked = JSON.parse(body);
@@ -311,7 +311,7 @@ test("the bar lists each stream in all of its qualities, and none is lost", asyn
 				return new Response(null, { status: 204 });
 			}
 			const name = new URL(asked.url).pathname.slice(1, -".m3u8".length);
-			return answers ? Response.json((qualities[name] ?? []).map((label) => ({ label, url: `https://cdn.org/${name}-${label}.m3u8?t=2` }))) : new Response("", { status: 404 });
+			return answers ? Response.json((qualities[name] ?? []).map((label) => ({ label, url: `https://cdn.org/${name}-${label}.m3u8?t=1` }))) : new Response("", { status: 404 });
 		};
 		start(api, fetch);
 		const answer = await new Promise((next) => api.runtime.onMessage.fire({ playing: "blob:https://a.org/1", ...message }, sender, next));
@@ -326,6 +326,9 @@ test("the bar lists each stream in all of its qualities, and none is lost", asyn
 		["1080p, two.m3u8", "1080p"],
 		["plain.m3u8", ""],
 	]);
+	// Another film from the same address, and not one of the qualities.
+	const other = { ...stream("one-720p.m3u8"), url: "https://cdn.org/one-720p.m3u8?film=2" };
+	assert.equal((await run(["one.m3u8", other], look)).names.length, 3);
 	assert.deepEqual((await run(["one.m3u8"], look, false)).names, [["one.m3u8", ""]]);
 	const { offers } = await run(["one.m3u8"], { take: stream("one.m3u8").url, quality: "720p" });
 	assert.deepEqual(offers.map(({ url, name, quality }) => [url, name, quality]), [["https://cdn.org/one.m3u8?t=1", "The crypt", "720p"]]);

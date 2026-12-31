@@ -137,3 +137,17 @@ test("the bar shows the qualities of a stream, and sends the one that is chosen"
 	// With nothing to choose from it goes as it is.
 	assert.equal((await run([])).asked[2].take, url);
 });
+
+test("nothing is sent from a bar that was closed while it looked", async () => {
+	let answer;
+	const url = "https://a.org/s.m3u8";
+	const choices = ({ look }) => (look ? new Promise((next) => (answer = next)) : [{ url, name: "s.m3u8", size: "", many: true }]);
+	const { asked, plays, close, own } = page({ choices });
+	await plays(new HTMLVideoElement());
+	const pressed = own("take").press();
+	await new Promise((next) => setImmediate(next));
+	close();
+	answer([]);
+	await pressed;
+	assert.equal(asked.length, 2);
+});

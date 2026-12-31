@@ -193,7 +193,14 @@ priv fn Engine.refill(mut e: Engine, mut d: DraftState) {
 priv fn Candidate.learn(mut c: Candidate, more: Found) {
     let found = more.clone().over(c.found)
     if found == c.found { return }
-    if found.link.quality != c.found.link.quality { c.wanted = found.link.quality.clone() }
+    if found.link.quality != c.found.link.quality {
+        // What was chosen before does not count, whoever is faster now.
+        c.wanted = found.link.quality.clone()
+        c.qualities = []
+        c.item.variants = []
+        c.item.variant = 0
+        c.item.kind = .Stream
+    }
     c.found = found
     c.turn += 1
     if !c.named && !c.found.link.name.trim().is_empty() {
@@ -300,7 +307,12 @@ pub fn Engine.edit_draft(mut e: Engine, move edit: DraftEdit) {
             e.refit(mut d)
         }
         .Variant { key, variant } => for c in mut d.items {
-            if c.item.key == key && variant.to_u64() < c.item.variants.len() { c.item.variant = variant }
+            if c.item.key != key || variant.to_u64() >= c.item.variants.len() { continue }
+            c.item.variant = variant
+            if c.item.fault == .Some(quality_fault()) {
+                c.item.fault = .None
+                c.item.chosen = true
+            }
         }
         .Folder(folder) => {
             d.folder = if folder is .Some(f) && !f.trim().is_empty() { .Some(f.trim().clone()) } else { .None }
@@ -437,8 +449,17 @@ pub fn Engine.draft_answered(mut e: Engine, key: u32, turn: u32, move reply: Hos
 /// The browser lets a person choose before it sends the link.
 pub fn Engine.ask_link(mut e: Engine, number: u64, link: Link) {
     let .Some(a) = read_address(link.url) else { return e.say(.Qualities { number, all: [] }) }
+    if e.site_secret_wanted(a.url) is .Some(name) {
+        e.locked_links.push((number, link.clone()))
+        return e.recall(name)
+    }
     let request = e.request(a.url, link.headers, link.page, a.user, a.password)
     e.ask(.Qualities { number }, .Text { request, limit: QUALITIES_LIMIT })
+}
+
+/// The keyring has answered.
+pub fn Engine.links_unlocked(mut e: Engine) {
+    for (number, link) in std.mem.take(mut e.locked_links) { e.ask_link(number, link) }
 }
 
 pub fn Engine.qualities_answered(mut e: Engine, number: u64, move reply: HostReply) {
@@ -490,8 +511,10 @@ priv fn Candidate.read_qualities(mut c: Candidate, move read: Result<Playlist, N
             c.qualities = move all
             // After that a person decides here.
             let wanted = std.mem.take(mut c.wanted)
-            if c.item.variants.find_index({ l => l == wanted }) is .Some(i) { c.item.variant = i.to_u32() }
+            let at = c.item.variants.find_index { l => l == wanted }
+            if at is .Some(i) { c.item.variant = i.to_u32() }
             if c.item.variant.to_u64() >= c.qualities.len() { c.item.variant = 0 }
+            if !wanted.is_empty() && at is .None { return c.is_known(.Some(quality_fault()), false) }
         }
         .Ok(.Pieces(p)) => if !c.named && c.item.name.ends_with(".ts") {
             c.item.name = "${c.item.name[0..c.item.name.len() - 3]}.${p.ending}"
@@ -542,12 +565,18 @@ priv fn Engine.take_in_quietly(mut e: Engine, move d: DraftState, start: Start) 
     let alone = d.is_one()
     for i in 0..d.items.len() {
         let open = d.items[i].item.twin is .Some(t) && e.list.view(t) is .Some(old) && old.view.url == d.items[i].item.url && !(old.view.status is .Finished)
+            && d.items[i].is_quality_of(old)
         if e.take_in(d, i, if open { .Refresh } else { .Number }, start, alone) is .Some(id) { new.push(id) }
     }
     if new.is_empty() { return e.notice(.Info, "It is already in the list.", d.left_out, .None) }
     if new.len() > 1 { return e.notice(.Good, "${new.len()} downloads were added.", d.left_out, .None) }
     let name = if e.list.view(new[0]) is .Some(item) { item.view.name.clone() } else { "" }
     e.notice(.Good, "\"$name\" was added.", "", .Show { id: new[0] })
+}
+
+/// Another quality of a stream is another file.
+priv fn Candidate.is_quality_of(c: Candidate, item: Item) -> bool {
+    c.wanted.is_empty() || (item.stream is .Some(j) && j.label == c.wanted)
 }
 
 /// Whether one link is chosen, and no other.
