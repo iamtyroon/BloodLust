@@ -2,8 +2,8 @@
 // play. It is put to sleep whenever nothing happens, so whatever has to last is in the storage.
 
 import { Door, DoorError, inWords } from "./door.js";
-import { bare, behind, Found, isPlaylist, media, wish } from "./found.js";
-import { usable, withSecrets } from "./links.js";
+import { behind, Found, isAt, isPlaylist, media, wish } from "./found.js";
+import { usable, withSecrets, worthKeeping } from "./links.js";
 import { linksOnPage } from "./page.js";
 import { hostOf, isSpared, staysFor } from "./rules.js";
 import { load } from "./settings.js";
@@ -14,7 +14,10 @@ const HELD_FOR = 5000;
 const MOST_POSTED = 50;
 /** Streams of one page that are asked for their qualities. */
 const MOST_ASKED = 4;
+/** Questions whose answers have not begun. */
+const MOST_OPEN = 1000;
 const EVERYWHERE = ["http://*/*", "https://*/*"];
+const WATCHED = { urls: EVERYWHERE, types: ["media", "xmlhttprequest", "object", "other"] };
 const NOWHERE = "The page keeps this in its own memory. What it has loaded is behind the button of BloodLust in the browser.";
 const PICTURE = "The page keeps this picture in its own memory, where BloodLust cannot reach it.";
 
@@ -29,6 +32,8 @@ export function start(api, fetch = undefined) {
 	const found = new Found(api);
 	let heldUntil = 0;
 	let noted = Promise.resolve();
+	/** What the browser has sent, by the number of the question. */
+	const open = new Map();
 
 	api.runtime.onInstalled.addListener(async ({ reason }) => {
 		await api.contextMenus.removeAll();
@@ -53,12 +58,25 @@ export function start(api, fetch = undefined) {
 		},
 		{ urls: EVERYWHERE, types: ["main_frame", "sub_frame", "other"] },
 	);
+	api.webRequest.onSendHeaders.addListener(
+		({ tabId, requestId, requestHeaders, timeStamp }) => {
+			if (tabId < 0) return;
+			open.set(requestId, { asked: timeStamp, sent: worthKeeping(requestHeaders) });
+			// Those that never got an answer.
+			if (open.size > MOST_OPEN) open.delete(open.keys().next().value);
+		},
+		WATCHED,
+		// Chromium leaves some of them out unless it is asked, and Firefox does not know the word.
+		["requestHeaders", ...(api.webRequest.OnSendHeadersOptions?.EXTRA_HEADERS ? ["extraHeaders"] : [])],
+	);
 	api.webRequest.onResponseStarted.addListener(
 		(answer) => {
+			const question = open.get(answer.requestId);
+			open.delete(answer.requestId);
 			const one = answer.tabId >= 0 && media(answer);
-			if (one) found.add(answer.tabId, one);
+			if (one) found.add(answer.tabId, { ...one, ...question });
 		},
-		{ urls: EVERYWHERE, types: ["media", "xmlhttprequest", "object", "other"] },
+		WATCHED,
 		["responseHeaders"],
 	);
 	api.webNavigation.onCommitted.addListener(({ tabId, frameId }) => {
@@ -126,9 +144,7 @@ export function start(api, fetch = undefined) {
 		withSecrets(api, [wish(one, sender.tab.title)], { page: sender.url, storeId: await storeOf(api, sender.tab) });
 	/** Empty when BloodLust has it, or the words for why not. */
 	const takeForBar = async (message, sender) => {
-		// A stream may have been renewed meanwhile. Two films may differ in just that part.
-		const isIt = ({ url, kind }) => url === message.take || (kind === "stream" && bare(url) === bare(message.take));
-		const one = (await played(message, sender)).find(isIt);
+		const one = (await played(message, sender)).find((other) => isAt(other, message.take));
 		if (!one) return "The page plays something else by now.";
 		const [link] = await linksOf(one, sender);
 		const quality = one.kind === "stream" && typeof message.quality === "string" ? message.quality : "";
@@ -145,7 +161,7 @@ export function start(api, fetch = undefined) {
 			if (info.mediaType === "image") return { links: [], text: "", none: PICTURE };
 			// The page puts the film together itself. With a single stream it is clear which one.
 			const streams = (await found.of(tab.id)).filter(({ kind }) => kind === "stream");
-			const links = streams.length === 1 ? [{ url: streams[0].url, name: tab.title }] : [];
+			const links = streams.length === 1 ? [wish(streams[0], tab.title)] : [];
 			return { links, text: "", none: NOWHERE };
 		}
 		const selected = info.menuItemId === "selection";

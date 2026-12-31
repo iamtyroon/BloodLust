@@ -5,6 +5,8 @@
 The extension:
 
 - The bar over a video lists the qualities of a stream, and BloodLust loads the one that you choose.
+- For a video or a stream that a page has played, the server hears the same headers from BloodLust as from the
+  browser before.
 
 ## 1.1.0 (2026-12-31)
 

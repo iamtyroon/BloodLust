@@ -333,3 +333,28 @@ test("the bar lists each stream in all of its qualities, and none is lost", asyn
 	const { offers } = await run(["one.m3u8"], { take: stream("one.m3u8").url, quality: "720p" });
 	assert.deepEqual(offers.map(({ url, name, quality }) => [url, name, quality]), [["https://cdn.org/one.m3u8?t=1", "The crypt", "720p"]]);
 });
+
+test("what the browser has sent for a film is sent once more, but nothing that was for one question", async () => {
+	const api = browser({ settings: { bar: true } });
+	const { heard, fetch } = door(204);
+	start(api, fetch);
+	const url = "https://cdn.org/live/master.m3u8";
+	const plays = async (cookie, requestId, timeStamp) => {
+		const sent = { Host: "cdn.org", "User-Agent": "Crypt/1", Accept: "*/*", Origin: "https://player.org", Referer: "https://player.org/", Cookie: cookie, Range: "bytes=0-", "Sec-Fetch-Mode": "cors", "X-Ticket": "9" };
+		const requestHeaders = Object.entries(sent).map(([name, value]) => ({ name, value }));
+		await api.webRequest.onSendHeaders.fire({ tabId: 1, requestId, requestHeaders, timeStamp });
+		await api.webRequest.onResponseStarted.fire({ tabId: 1, requestId, statusCode: 200, url, responseHeaders: [] });
+		await new Promise((next) => setTimeout(next, 5));
+	};
+	await plays("a=2", "5", 10);
+	// The login was renewed, and the address stayed the same.
+	await plays("a=2", "7", 30);
+	// Its answer took longer than the one before.
+	await plays("a=1", "6", 20);
+	const tab = { id: 1, url: "https://a.org/film", title: "The crypt" };
+	const sender = { tab, url: "https://player.org/frame" };
+	await new Promise((next) => api.runtime.onMessage.fire({ playing: "blob:https://player.org/1", take: url }, sender, next));
+	const [link] = heard.at(-1).body.offer.links;
+	assert.deepEqual([link.url, link.name, link.page], [url, "The crypt", "https://player.org/"]);
+	assert.deepEqual(link.headers.map(({ name, value }) => `${name}: ${value}`), ["User-Agent: Crypt/1", "Accept: */*", "Origin: https://player.org", "Cookie: a=2", "X-Ticket: 9"]);
+});
