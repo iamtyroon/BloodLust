@@ -86,6 +86,7 @@ impl<F: Fn(&str) -> bool> Search<F> {
             self.seen.insert(url.clone());
             if (self.is_file)(&url) {
                 let page = plain(from);
+                self.kept += page.len();
                 self.files.push(FoundFile { url, page });
             } else if home.is_some_and(|home| home.origin() == link.origin())
                 && self.pages.len() < MOST_PAGES
@@ -301,5 +302,17 @@ mod tests {
         search.read(&from, &format!("<base href=/{base}/>{links}"), Some(&from));
         assert!(search.kept < MOST_BYTES + 2 * base.len());
         assert_eq!(search.pages.len(), MOST_PAGES);
+
+        // Each file has the address of its page, and that may be a long one, too.
+        let from = from.join(&base).unwrap();
+        let mut search = Search {
+            is_file: |_: &str| true,
+            seen: HashSet::new(),
+            kept: 0,
+            files: Vec::new(),
+            pages: Vec::new(),
+        };
+        search.read(&from, &links, None);
+        assert!(search.files.len() < MOST_BYTES / base.len() + 2);
     }
 }

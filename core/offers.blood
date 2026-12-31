@@ -148,7 +148,8 @@ priv fn Engine.add_found(mut e: Engine, mut d: DraftState, i: u64, files: Vec<Fo
         let url = address.url.clone()
         if there.contains(url) { continue }
         // Its server is asked before anybody has looked at it, and would get the login in the open.
-        if is_opened(page, url) && e.realm.site_of(url) is .Some(site) && !site.user.is_empty() {
+        // The page may have been found over HTTPS only after a redirect.
+        if (is_opened(page, url) || is_opened(file.page, url)) && e.realm.site_of(url) is .Some(site) && !site.user.is_empty() {
             open += 1
             continue
         }
