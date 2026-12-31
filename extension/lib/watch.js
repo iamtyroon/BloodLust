@@ -2,7 +2,7 @@
 // play. It is put to sleep whenever nothing happens, so whatever has to last is in the storage.
 
 import { Door, DoorError, inWords } from "./door.js";
-import { bare, behind, Found, isPlaylist, media, wish } from "./found.js";
+import { bare, behind, Found, isPlaylist, isVague, media, mediaInside, wish } from "./found.js";
 import { usable, withSecrets } from "./links.js";
 import { linksOnPage } from "./page.js";
 import { hostOf, isSpared, staysFor } from "./rules.js";
@@ -13,6 +13,7 @@ import { size } from "./words.js";
 const HELD_FOR = 5000;
 const MOST_POSTED = 50;
 const EVERYWHERE = ["http://*/*", "https://*/*"];
+const WATCHED = { urls: EVERYWHERE, types: ["media", "xmlhttprequest", "object", "other"] };
 const NOWHERE = "The page keeps this in its own memory. What it has loaded is behind the button of BloodLust in the browser.";
 const PICTURE = "The page keeps this picture in its own memory, where BloodLust cannot reach it.";
 
@@ -56,9 +57,28 @@ export function start(api, fetch = undefined) {
 			const one = answer.tabId >= 0 && media(answer);
 			if (one) found.add(answer.tabId, one);
 		},
-		{ urls: EVERYWHERE, types: ["media", "xmlhttprequest", "object", "other"] },
+		WATCHED,
 		["responseHeaders"],
 	);
+	// Only Firefox and its kin let an extension see what comes. Nothing is asked for twice.
+	if (api.webRequest.filterResponseData) {
+		api.webRequest.onHeadersReceived.addListener(
+			(answer) => {
+				if (answer.tabId < 0 || media(answer) || !isVague(answer)) return;
+				const filter = api.webRequest.filterResponseData(answer.requestId);
+				filter.ondata = ({ data }) => {
+					// The page gets it at once, and all that follows goes past us.
+					filter.write(data);
+					filter.disconnect();
+					const one = mediaInside(answer, new Uint8Array(data, 0, Math.min(data.byteLength, 16)));
+					if (one) found.add(answer.tabId, one);
+				};
+				filter.onstop = () => filter.disconnect();
+			},
+			WATCHED,
+			["blocking", "responseHeaders"],
+		);
+	}
 	api.webNavigation.onCommitted.addListener(({ tabId, frameId }) => {
 		if (frameId === 0) found.clear(tabId);
 	});
@@ -122,7 +142,7 @@ export function start(api, fetch = undefined) {
 			if (info.mediaType === "image") return { links: [], text: "", none: PICTURE };
 			// The page puts the film together itself. With a single stream it is clear which one.
 			const streams = (await found.of(tab.id)).filter(({ kind }) => kind === "stream");
-			const links = streams.length === 1 ? [{ url: streams[0].url, name: tab.title }] : [];
+			const links = streams.length === 1 ? [wish(streams[0], tab.title)] : [];
 			return { links, text: "", none: NOWHERE };
 		}
 		const selected = info.menuItemId === "selection";
