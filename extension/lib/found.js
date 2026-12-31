@@ -62,11 +62,15 @@ export const wish = ({ url, kind, name, sent }, title) => ({ url, name: kind ===
  */
 export function withFound(list, one) {
 	const at = list.findIndex((other) => bare(other.url) === bare(one.url));
-	// A login may have been renewed since.
-	const same = (other) => other.url === one.url && JSON.stringify(other.sent) === JSON.stringify(one.sent);
-	// Answers may come in another order than the questions were asked in.
-	const isOlder = (other) => one.asked < other.asked;
-	if (at >= 0) return same(list[at]) || isOlder(list[at]) ? list : list.with(at, one);
+	if (at >= 0) {
+		const old = list[at];
+		// Answers may come in another order than the questions were asked in.
+		if (one.asked < old.asked) return list;
+		// A login may have been renewed since.
+		const same = old.url === one.url && JSON.stringify(old.sent) === JSON.stringify(one.sent);
+		if (!same) return list.with(at, one);
+		return one.asked > old.asked ? list.with(at, { ...old, asked: one.asked }) : list;
+	}
 	return list.length < MOST ? [...list, one] : list;
 }
 

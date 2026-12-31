@@ -308,11 +308,11 @@ test("what the browser has sent for a film is sent once more, but nothing that w
 		await api.webRequest.onResponseStarted.fire({ tabId: 1, requestId, statusCode: 200, url, responseHeaders: [] });
 		await new Promise((next) => setTimeout(next, 5));
 	};
-	await plays("a=1", "5", 10);
+	await plays("a=2", "5", 10);
 	// The login was renewed, and the address stayed the same.
 	await plays("a=2", "7", 30);
 	// Its answer took longer than the one before.
-	await plays("a=0", "6", 20);
+	await plays("a=1", "6", 20);
 	const tab = { id: 1, url: "https://a.org/film", title: "The crypt" };
 	const sender = { tab, url: "https://player.org/frame" };
 	await new Promise((next) => api.runtime.onMessage.fire({ playing: "blob:https://player.org/1", take: url }, sender, next));
