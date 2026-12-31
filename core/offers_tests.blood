@@ -288,8 +288,13 @@ test "a quality that is gone is never replaced by another one without a word" {
     w.rest()
     let key: u32 = 0
     if w.window.draft is .Some(d) {
-        assert d.items[0].fault == .Some(quality_fault()) && !d.items[0].chosen
         key = d.items[0].key
+    }
+    // Neither all of them nor another look says which one is right.
+    for edit in [DraftEdit.ChooseAll(true), .LookAgain] {
+        w.send(.EditDraft(edit.clone()))
+        w.rest()
+        assert w.window.draft is .Some(d) && d.items[0].fault == .Some(quality_fault()) && !d.items[0].chosen
     }
     w.send(.EditDraft(.Variant { key, variant: 1 }))
     w.rest()

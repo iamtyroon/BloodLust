@@ -235,6 +235,10 @@
 				await look();
 				// Somebody has closed it, or something else plays by now.
 				if (shown?.host !== host) return;
+				if (video.currentSrc !== shown.src) {
+					drop();
+					return;
+				}
 				words.textContent = said;
 				take.disabled = false;
 			}

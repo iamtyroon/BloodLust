@@ -138,16 +138,18 @@ test("the bar shows the qualities of a stream, and sends the one that is chosen"
 	assert.equal((await run([])).asked[2].take, url);
 });
 
-test("nothing is sent from a bar that was closed while it looked", async () => {
-	let answer;
+test("nothing is sent when the bar was closed or the video has changed while it looked", async () => {
 	const url = "https://a.org/s.m3u8";
-	const choices = ({ look }) => (look ? new Promise((next) => (answer = next)) : [{ url, name: "s.m3u8", size: "", many: true }]);
-	const { asked, plays, close, own } = page({ choices });
-	await plays(new HTMLVideoElement());
-	const pressed = own("take").press();
-	await new Promise((next) => setImmediate(next));
-	close();
-	answer([]);
-	await pressed;
-	assert.equal(asked.length, 2);
+	for (const change of [({ close }) => close(), (_, video) => (video.currentSrc = "https://a.org/next.mp4")]) {
+		let answer;
+		const choices = ({ look }) => (look ? new Promise((next) => (answer = next)) : [{ url, name: "s.m3u8", size: "", many: true }]);
+		const [own, video] = [page({ choices }), new HTMLVideoElement()];
+		await own.plays(video);
+		const pressed = own.own("take").press();
+		await new Promise((next) => setImmediate(next));
+		change(own, video);
+		answer([]);
+		await pressed;
+		assert.equal(own.asked.length, 2);
+	}
 });
