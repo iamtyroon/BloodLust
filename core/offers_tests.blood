@@ -296,6 +296,11 @@ test "a quality that is gone is never replaced by another one without a word" {
         w.rest()
         assert w.window.draft is .Some(d) && d.items[0].fault == .Some(quality_fault()) && !d.items[0].chosen
     }
+    // Nor both, when the answer comes last.
+    w.send(.EditDraft(.LookAgain))
+    w.send(.EditDraft(.ChooseAll(true)))
+    w.rest()
+    assert w.window.draft is .Some(d) && d.items[0].fault == .Some(quality_fault()) && !d.items[0].chosen
     w.send(.EditDraft(.Variant { key, variant: 1 }))
     w.rest()
     assert w.window.draft is .Some(d) && d.items[0].fault is .None && d.items[0].chosen && d.items[0].variant == 1 && w.wrong == ""

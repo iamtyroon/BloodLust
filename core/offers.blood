@@ -526,7 +526,12 @@ priv fn Candidate.read_qualities(mut c: Candidate, move read: Result<Playlist, N
                 c.wanted = ""
             }
             if c.item.variant.to_u64() >= c.qualities.len() { c.item.variant = 0 }
-            if !c.wanted.is_empty() { return c.is_known(.Some(quality_fault()), false) }
+            if !c.wanted.is_empty() {
+                c.is_known(.Some(quality_fault()), false)
+                // Also when it was chosen with all others in the meantime.
+                c.item.chosen = false
+                return
+            }
         }
         .Ok(.Pieces(p)) => if !c.named && c.item.name.ends_with(".ts") {
             c.item.name = "${c.item.name[0..c.item.name.len() - 3]}.${p.ending}"
