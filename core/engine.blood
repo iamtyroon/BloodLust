@@ -237,6 +237,7 @@ priv fn Engine.obey(mut e: Engine, move m: Msg) {
             e.ask(.Inside, .FindFiles { number, request, deep, endings })
         }
         .OfferFound { key, files } => e.offer_found(key, files)
+        .AskQualities { number, link } => e.ask_link(number, link)
         .Resume { ids } => {
             for id in ids { e.resume(id) }
             e.tell_quota()
