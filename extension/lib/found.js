@@ -51,7 +51,7 @@ export function behind(list, src) {
 }
 
 /** The title of the page says more than `master.m3u8`. */
-export const wish = ({ url, kind, name }, title) => ({ url, name: kind === "stream" ? title : name });
+export const wish = ({ url, kind, name, sent }, title) => ({ url, name: kind === "stream" ? title : name, sent });
 
 /**
  * The list with one more, or the same list when nothing is new. Addresses that only differ after
@@ -59,7 +59,9 @@ export const wish = ({ url, kind, name }, title) => ({ url, name: kind === "stre
  */
 export function withFound(list, one) {
 	const at = list.findIndex((other) => bare(other.url) === bare(one.url));
-	if (at >= 0) return list[at].url === one.url ? list : list.with(at, one);
+	// A login may have been renewed since.
+	const same = (other) => other.url === one.url && JSON.stringify(other.sent) === JSON.stringify(one.sent);
+	if (at >= 0) return same(list[at]) ? list : list.with(at, one);
 	return list.length < MOST ? [...list, one] : list;
 }
 
