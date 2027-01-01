@@ -580,14 +580,33 @@ priv fn Engine.take_in(mut e: Engine, d: DraftState, i: u64, how: Duplicates, st
     .Some(id)
 }
 
+/// A file that has not begun turns out to be the list of a stream.
+priv fn Engine.promote(mut e: Engine, id: u64) {
+    let .Some(item) = e.list.view(id) else { return }
+    let (folder, one_case) = (item.view.folder.clone(), e.list.one_case)
+    let name = e.free_name(folder, stream_name(item.view.name), id)
+    e.list.change(id) { mut item =>
+        item.goes_to(folder, name, one_case)
+        item.view.kind = .Stream
+        item.view.size = .None
+        item.view.resumable = .None
+        item.same_as = ""
+        item.modified = 0
+    }
+}
+
 /// Gives a link to a download that is there. False when it is finished, and has no use for it.
 priv fn Engine.refresh(mut e: Engine, id: u64, c: Candidate, user: str, password: str, start: Start) -> bool {
     let .Some(item) = e.list.view(id) else { return false }
     if item.view.status is .Finished { return false }
+    let becomes = c.found.link.stream && item.view.kind is .File
+    // What has come of its list is no part of the film.
+    if becomes && (is_going(item.view.status) || item.view.done > 0) { return false }
     // It is on its way with this very link.
     if item.view.url == c.item.url && is_going(item.view.status) { return true }
     let link: view Link = c.found.link
     let going = is_going(item.view.status) || item.view.status is .Failed
+    if becomes { e.promote(id) }
     let _ = e.lead_to(id, c.item.url)
     if !link.headers.is_empty() { e.edit_download(id, .Headers(link.headers.clone())) }
     if !link.page.is_empty() { e.edit_download(id, .Page(link.page.clone())) }
