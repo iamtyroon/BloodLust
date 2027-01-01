@@ -14,6 +14,8 @@ const HELD_FOR = 5000;
 const MOST_POSTED = 50;
 /** Streams of one page that are asked for their qualities. */
 const MOST_ASKED = 4;
+/** So many bytes tell what a file is. */
+const FIRST = 16;
 /** Questions whose answers have not begun. */
 const MOST_OPEN = 1000;
 const EVERYWHERE = ["http://*/*", "https://*/*"];
@@ -89,14 +91,20 @@ export function start(api, fetch = undefined) {
 				if (answer.tabId < 0 || media(answer) || !isVague(answer)) return;
 				const question = open.get(answer.requestId);
 				const filter = api.webRequest.filterResponseData(answer.requestId);
-				filter.ondata = ({ data }) => {
-					// The page gets it at once, and all that follows goes past us.
-					filter.write(data);
+				const first = [];
+				const look = () => {
+					// All that follows goes past us.
 					filter.disconnect();
-					const one = mediaInside(answer, new Uint8Array(data, 0, Math.min(data.byteLength, 16)));
+					const one = mediaInside(answer, first);
 					if (one) found.add(answer.tabId, { ...one, ...question });
 				};
-				filter.onstop = () => filter.disconnect();
+				filter.ondata = ({ data }) => {
+					// The page gets it at once. The beginning may come in several parts.
+					filter.write(data);
+					first.push(...new Uint8Array(data, 0, Math.min(data.byteLength, FIRST - first.length)));
+					if (first.length === FIRST) look();
+				};
+				filter.onstop = look;
 			},
 			WATCHED,
 			["blocking", "responseHeaders"],

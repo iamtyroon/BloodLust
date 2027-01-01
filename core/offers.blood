@@ -200,6 +200,7 @@ priv fn Engine.refill(mut e: Engine, mut d: DraftState) {
 priv fn Candidate.learn(mut c: Candidate, more: Found) {
     let found = more.clone().over(c.found)
     if found == c.found { return }
+    let was_stream = c.item.kind is .Stream
     if found.link.quality != c.found.link.quality {
         // What was chosen before does not count, whoever is faster now.
         c.wanted = found.link.quality.clone()
@@ -213,8 +214,15 @@ priv fn Candidate.learn(mut c: Candidate, more: Found) {
     }
     c.found = found
     c.turn += 1
-    if c.found.link.stream { c.item.kind = .Stream }
-    if !c.named && !c.found.link.name.trim().is_empty() {
+    let became = c.found.link.stream && !was_stream
+    if became {
+        // What is known of the list is not true of the film.
+        c.item.kind = .Stream
+        c.item.size = .None
+        c.item.resumable = .None
+        c.answer = .None
+    }
+    if !c.named && (became || !c.found.link.name.trim().is_empty()) {
         let name = file_name(NameHints { given: c.found.link.name.clone(), url: c.item.url.clone() })
         c.item.name = if c.item.kind is .Stream { stream_name(name) } else { name }
     }

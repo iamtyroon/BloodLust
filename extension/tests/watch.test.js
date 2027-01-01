@@ -454,9 +454,11 @@ test("a film is known by its first bytes, and the page gets all of it", async ()
 		const before = filters.length;
 		await api.webRequest.onHeadersReceived.fire(answer);
 		if (filters.length === before) return false;
-		const data = Uint8Array.from(text, (one) => one.charCodeAt(0)).buffer;
-		filters.at(-1).ondata({ data });
-		assert.deepEqual([filters.at(-1).written, filters.at(-1).gone], [[data], true]);
+		// The beginning comes in parts, and a short answer ends before there is enough of it.
+		const parts = [text.slice(0, 4), text.slice(4)].map((part) => Uint8Array.from(part, (one) => one.charCodeAt(0)).buffer);
+		for (const data of parts) filters.at(-1).ondata({ data });
+		if (!filters.at(-1).gone) filters.at(-1).onstop();
+		assert.deepEqual([filters.at(-1).written, filters.at(-1).gone], [parts, true]);
 		return true;
 	};
 	assert.equal(await comes("https://a.org/get?list=1", "text/html; charset=utf-8", "\u00ef\u00bb\u00bf#EXTM3U\n#EXTINF:4,\n"), true);
@@ -487,5 +489,8 @@ test("a film that a page puts together itself is found by its files, but not by 
 		return answer.map(({ name }) => name);
 	};
 	assert.deepEqual(await run([file("film.mp4"), file("sound.m4a", "audio"), ...pieces]), ["film.mp4", "sound.m4a"]);
+	// Whole films may be numbered, too.
+	const films = [1, 2, 3, 4].map((at) => ({ ...file(`film${at}.mp4`), size: 700_000_000 }));
+	assert.equal((await run([...films, ...pieces])).length, 4);
 	assert.deepEqual(await run([file("film.mp4"), file("s.m3u8", "stream")]), ["s.m3u8"]);
 });
