@@ -358,7 +358,9 @@ fn only_a_browser_asks_for_the_qualities_of_a_video() {
     }]);
     let (status, answer) = asks.join().unwrap();
     assert_eq!(status, 200);
-    assert!(answer.ends_with(r#"[{"label":"720p MP4","url":"https://example.org/film","size":9}]"#));
+    assert!(
+        answer.ends_with(r#"[{"label":"720p MP4","url":"https://example.org/film","size":9}]"#)
+    );
 }
 
 #[test]

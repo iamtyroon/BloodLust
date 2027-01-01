@@ -5,14 +5,14 @@ use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bloodlust_link::protocol::{Download, Id, Link, Offer, Status, Via};
+use bloodlust_link::protocol::{Download, Id, Offer, Status, Via};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Semaphore, oneshot};
 use tokio::time::{Instant, sleep, timeout};
 
-use super::{Answer, Hear, Knock, Quality};
+use super::{Answer, Hear, Knock};
 use crate::lock;
 use crate::media::Tools;
 

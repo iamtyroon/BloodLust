@@ -318,7 +318,6 @@ impl Live {
     }
 }
 
-/// What the browser would have sent for this link.
 /// What the browser would send along for this link.
 fn request_of(link: Link) -> Request {
     let is_agent = |own: &Header| own.name.eq_ignore_ascii_case("user-agent");

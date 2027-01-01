@@ -129,7 +129,8 @@ impl Http {
     /// Opens a raw TCP/CONNECT tunnel to `to` through the active proxy rules without wrapping TLS.
     pub(crate) async fn dial_tunnel(&self, to: &Address) -> Result<Wire> {
         let net = Arc::clone(&lock(&self.net));
-        dial::tunnel_raw(to, &net.proxies, &net.trust).await
+        let (wire, _) = dial::tunnel_raw(to, &net.proxies, &net.trust).await?;
+        Ok(wire)
     }
 
     /// Asks, follows redirects, and gives back the last answer whatever its status.
