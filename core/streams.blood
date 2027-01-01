@@ -61,6 +61,8 @@ pub struct StreamRun {
     seconds_here: f64 = 0.0
     /// The list was found through the list of qualities, in this run.
     fresh: bool = false
+    /// The qualities while `yt-dlp` is asked whether it can put picture and sound together.
+    apart: Vec<Variant> = []
     saved_at: u64 = 0
 }
 
@@ -277,9 +279,41 @@ priv fn Engine.read_list_of(mut e: Engine, i: u64, url: str, body: str) {
 priv fn Engine.choose_quality(mut e: Engine, i: u64, all: Vec<Variant>) {
     let .Some(s) = e.runs[i].stream else { return }
     if s.fresh { return e.fail(i, stream_fault(.Odd)) }
-    let best: Option<u64> = if s.label.is_empty() { .Some(0u64) } else { all.find_index { v => v.label == s.label } }
+    let best: Option<u64> = if s.label.is_empty() { .Some(e.best_of(i, all)) } else { if s.joined == 0 { quality_at([v.label.clone() for v in all], s.label) } else { all.find_index { v => v.label == s.label } } }
     // Another quality does not fit to what is there.
     let .Some(n) = best else { return e.fail(i, changed_fault()) }
+    // With pieces of it here it is known already that nobody can.
+    if all[n].silent && s.joined == 0 {
+        let .Some(item) = e.list.view(e.runs[i].id) else { return }
+        e.with_stream(i) { mut s => s.apart = all.clone() }
+        return e.probe(i, item)
+    }
+    e.take_quality(i, all, n)
+}
+
+/// Nobody can put the picture and the sound of this stream together, so it is loaded as it is. False
+/// when that was not the question.
+pub fn Engine.keeps_apart(mut e: Engine, i: u64) -> bool {
+    let all: Vec<Variant> = []
+    e.with_stream(i) { mut s => all = std.mem.take(mut s.apart) }
+    if all.is_empty() { return false }
+    e.runs[i].phase = .Look
+    e.take_quality(i, all, e.best_of(i, all))
+    true
+}
+
+/// The quality that was picked in the browser, or empty.
+pub fn Engine.wanted_of(e: Engine, i: u64) -> str {
+    if e.runs[i].stream is .Some(s) && !s.label.is_empty() { return s.label.clone() }
+    if e.list.view(e.runs[i].id) is .Some(item) { item.wanted.clone() } else { "" }
+}
+
+/// The quality that was picked in the browser, or the best.
+priv fn Engine.best_of(e: Engine, i: u64, all: Vec<Variant>) -> u64 {
+    quality_at([v.label.clone() for v in all], e.wanted_of(i)) ?? 0
+}
+
+priv fn Engine.take_quality(mut e: Engine, i: u64, all: Vec<Variant>, n: u64) {
     if all[n].silent { e.note(e.runs[i].id, "This stream keeps its sound separately, so the file will have none.") }
     let (list, label) = (all[n].url.clone(), all[n].label.clone())
     e.with_stream(i) { mut s =>

@@ -3,9 +3,16 @@
 import { hostOf } from "./rules.js";
 
 const STREAMS = /^(application|audio)\/(vnd\.apple\.mpegurl|x-mpegurl|mpegurl)$/;
+/** The other kind of stream. */
+const DASH = "application/dash+xml";
 /** Pieces of streams. The list they belong to is what is wanted. */
 const PIECES = /^video\/(mp2t|iso\.segment)$/;
 const PIECE_ENDINGS = /\.(ts|m4s|m4f|cmfv|cmfa|aac|vtt|key)$/;
+/** Subtitles that a page loads as files. */
+const TEXTS = /^(text\/vtt|application\/x-subrip|text\/srt)$/;
+const TEXT_ENDINGS = /\.(srt|vtt|ass|ssa)$/;
+/** A stream may have its subtitles in hundreds of pieces. */
+const MOST_TEXTS = 40;
 /** Sounds of buttons and the like. */
 const SMALLEST = 100_000;
 const MOST = 50;
@@ -15,7 +22,7 @@ const MOST_ALIKE = 3;
 const VAGUE = /^(|text\/(plain|html)|(application|binary)\/(octet-stream|x-binary|binary|force-download))$/;
 
 /** Whether the address is that of the list of a stream, which is no film by itself. */
-export const isPlaylist = (url) => /\.m3u8$/i.test(new URL(url).pathname);
+export const isPlaylist = (url) => /\.(m3u8|mpd)$/i.test(new URL(url).pathname);
 
 /** What an answer brings, as `{ url, kind, size, name }`, or nothing when it is no film or music. */
 export function media({ url, statusCode, responseHeaders = [] }) {
@@ -24,12 +31,14 @@ export function media({ url, statusCode, responseHeaders = [] }) {
 	const type = header("content-type").split(";")[0].trim().toLowerCase();
 	const path = new URL(url).pathname;
 	const name = fileName(path);
+	if (type === DASH || /\.mpd$/i.test(path)) return { url, kind: "stream", size: null, name, dash: true };
 	if (STREAMS.test(type) || isPlaylist(url)) return { url, kind: "stream", size: null, name };
-	const kind = type.match(/^(video|audio)\//)?.[1];
-	if (!kind || PIECES.test(type) || PIECE_ENDINGS.test(path.toLowerCase())) return undefined;
+	const text = TEXTS.test(type) || TEXT_ENDINGS.test(path.toLowerCase());
+	const kind = text ? "text" : type.match(/^(video|audio)\//)?.[1];
+	if (!kind || (!text && (PIECES.test(type) || PIECE_ENDINGS.test(path.toLowerCase())))) return undefined;
 	const whole = header("content-range").match(/\/(\d+)$/)?.[1] ?? header("content-length");
 	const size = whole ? Number(whole) : null;
-	return size !== null && size < SMALLEST ? undefined : { url, kind, size, name };
+	return !text && size !== null && size < SMALLEST ? undefined : { url, kind, size, name };
 }
 
 /** Whether the first bytes of an answer may say more than its server does. */
@@ -66,14 +75,10 @@ export const bare = (url) => url.split("?")[0];
 
 /**
  * What a video plays that has `src` as its address. A page that puts the video together itself gives
- * it an address that leads nowhere, and then it is one of the streams, or one of the files that the
- * page has loaded to do so.
+ * it an address that leads nowhere, and then it is one of the streams.
  */
 export function behind(list, src) {
-	if (!hostOf(src)) {
-		const streams = list.filter(({ kind }) => kind === "stream");
-		return streams.length > 0 ? streams : withoutPieces(list);
-	}
+	if (!hostOf(src)) return list.filter(({ kind }) => kind === "stream");
 	const known = list.find(({ url }) => url === src);
 	return [known ?? { url: src, kind: isPlaylist(src) ? "stream" : "video", size: null, name: fileName(new URL(src).pathname) }];
 }
@@ -81,11 +86,20 @@ export function behind(list, src) {
 /** Whether it is what had this address. A stream may have been renewed since. Two films may differ in just that part. */
 export const isAt = ({ url, kind }, address) => url === address || (kind === "stream" && bare(url) === bare(address));
 
-/** The pieces of a stream only differ in their numbers. */
-function withoutPieces(list) {
+/** The subtitles in a list, without the pieces of a stream. */
+export const texts = (list) => whole(list.filter(({ kind }) => kind === "text"));
+
+/** The films and the music that a page has loaded to put them together itself. */
+export const loaded = (list) => whole(list.filter(({ kind }) => kind === "video" || kind === "audio"));
+
+/** Without the pieces of a stream: those only differ in their numbers. */
+function whole(all) {
 	const alike = ({ url }) => bare(url).replace(/\d+/g, "0");
-	return list.filter((one) => list.filter((other) => alike(other) === alike(one)).length <= MOST_ALIKE);
+	return all.filter((one) => all.filter((other) => alike(other) === alike(one)).length <= MOST_ALIKE);
 }
+
+/** Whether there may be several of it. */
+export const hasQualities = ({ kind }) => kind === "stream" || kind === "page";
 
 /** The title of the page says more than `master.m3u8`. */
 export const wish = ({ url, kind, name, sent, inside }, title) => ({ url, name: kind === "stream" ? title : name, sent, stream: inside });
@@ -105,7 +119,8 @@ export function withFound(list, one) {
 		if (!same) return list.with(at, one);
 		return one.asked > old.asked ? list.with(at, { ...old, asked: one.asked }) : list;
 	}
-	return list.length < MOST ? [...list, one] : list;
+	if (one.kind === "text") return list.filter(({ kind }) => kind === "text").length < MOST_TEXTS ? [...list, one] : list;
+	return list.filter(({ kind }) => kind !== "text").length < MOST ? [...list, one] : list;
 }
 
 /** What each tab has played, for as long as the browser runs. */

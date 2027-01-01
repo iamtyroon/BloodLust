@@ -54,7 +54,7 @@ impl Peek {
 
 /// Whether the name is that of a zip. Many files are one and have another ending, but there nobody
 /// wants to see it.
-fn is_zip(item: &DraftItem) -> bool {
+pub(crate) fn is_zip(item: &DraftItem) -> bool {
     has_ending(item, "zip")
 }
 

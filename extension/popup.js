@@ -1,5 +1,5 @@
 import { Door, inWords } from "./lib/door.js";
-import { Found, isAt, wish } from "./lib/found.js";
+import { Found, isAt, texts, wish } from "./lib/found.js";
 import { withSecrets } from "./lib/links.js";
 import { hostOf } from "./lib/rules.js";
 import { load } from "./lib/settings.js";
@@ -10,7 +10,7 @@ const api = globalThis.browser ?? globalThis.chrome;
 const at = (selector) => document.querySelector(selector);
 /** How often the list is asked for while it can be seen. */
 const BEAT = 1000;
-const KINDS = { stream: "Stream", video: "Video", audio: "Music" };
+const KINDS = { stream: "Stream", video: "Video", audio: "Music", text: "Subtitles" };
 
 const [tab] = await api.tabs.query({ active: true, currentWindow: true });
 const settings = await load(api);
@@ -65,7 +65,8 @@ function showTrouble(words, repair) {
 	at("#repair").onclick = () => api.runtime.openOptionsPage();
 }
 
-function showFound(found) {
+function showFound(all) {
+	const found = [...all.filter(({ kind }) => kind !== "text"), ...texts(all)];
 	at("#found").hidden = found.length === 0;
 	at("#found ul").replaceChildren(...found.map(foundRow));
 }

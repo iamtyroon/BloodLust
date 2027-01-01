@@ -2,10 +2,10 @@
 // play. It is put to sleep whenever nothing happens, so whatever has to last is in the storage.
 
 import { Door, DoorError, inWords } from "./door.js";
-import { behind, Found, isAt, isPlaylist, isVague, media, mediaInside, wish } from "./found.js";
+import { behind, Found, hasQualities, isAt, isPlaylist, isVague, loaded, media, mediaInside, texts, wish } from "./found.js";
 import { usable, withSecrets, worthKeeping } from "./links.js";
 import { linksOnPage } from "./page.js";
-import { hostOf, isSpared, staysFor } from "./rules.js";
+import { hostOf, isSpared, isWithoutAccount, mayShowVideo, staysFor } from "./rules.js";
 import { load } from "./settings.js";
 import { size } from "./words.js";
 
@@ -18,6 +18,9 @@ const MOST_ASKED = 4;
 const MOST_OPEN = 1000;
 const EVERYWHERE = ["http://*/*", "https://*/*"];
 const WATCHED = { urls: EVERYWHERE, types: ["media", "xmlhttprequest", "object", "other"] };
+/** What BloodLust says of a stream that it cannot put together itself. `yt-dlp` can. */
+const SILENT = " · without sound";
+const NO_VIDEO = "BloodLust found no video on this page.";
 const NOWHERE = "The page keeps this in its own memory. What it has loaded is behind the button of BloodLust in the browser.";
 const PICTURE = "The page keeps this picture in its own memory, where BloodLust cannot reach it.";
 
@@ -84,13 +87,14 @@ export function start(api, fetch = undefined) {
 		api.webRequest.onHeadersReceived.addListener(
 			(answer) => {
 				if (answer.tabId < 0 || media(answer) || !isVague(answer)) return;
+				const question = open.get(answer.requestId);
 				const filter = api.webRequest.filterResponseData(answer.requestId);
 				filter.ondata = ({ data }) => {
 					// The page gets it at once, and all that follows goes past us.
 					filter.write(data);
 					filter.disconnect();
 					const one = mediaInside(answer, new Uint8Array(data, 0, Math.min(data.byteLength, 16)));
-					if (one) found.add(answer.tabId, one);
+					if (one) found.add(answer.tabId, { ...one, ...question });
 				};
 				filter.onstop = () => filter.disconnect();
 			},
@@ -128,45 +132,79 @@ export function start(api, fetch = undefined) {
 	};
 
 	/** What a video plays, or nothing where BloodLust has to stay away. */
-	const played = async ({ playing }, { tab, url }) => {
-		const { bar, key, spared } = await load(api);
+	const played = async ({ playing, page }, { tab, url }) => {
+		const settings = await load(api);
+		const { bar, key, spared } = settings;
 		if (!bar || !key || isSpared([hostOf(tab.url), hostOf(url)], spared)) return [];
 		// The site that a file comes from may be one to leave alone, and not the page around it.
-		return behind(await found.of(tab.id), playing).filter((one) => !isSpared([hostOf(one.url)], spared));
+		const all = await found.of(tab.id);
+		const list = behind(all, playing);
+		if (list.length === 0) {
+			// BloodLust may know how to get it from the page. What the page has loaded of it is there, too.
+			if (await loadsPage(settings, page)) list.push({ url: page, kind: "page", size: null, name: "" });
+			if (!isWithoutAccount(page)) list.push(...loaded(all));
+		}
+		return list.filter((one) => !isSpared([hostOf(one.url)], spared));
+	};
+	const loadsPage = async (settings, page) => {
+		if (!mayShowVideo(page)) return false;
+		const { pages = false } = await new Door(settings, fetch).hello().catch(() => ({}));
+		return pages;
 	};
 	const showInBar = async (message, sender) => {
 		const list = await played(message, sender);
-		return list.map((one) => ({ url: one.url, name: one.name, size: one.size === null ? "" : size(one.size), many: one.kind === "stream" }));
+		const extra = list.length > 0 && (await textsOf(sender)).length > 0;
+		return list.map((one) => ({ ...rowOf(one), many: extra || hasQualities(one) }));
 	};
-	/** The streams that play, each in all of its qualities, as `{ url, name, quality }`. */
+	const rowOf = ({ url, name, size: bytes }) => ({ url, name, size: bytes ? size(bytes) : "" });
+	/** Subtitles that the page has loaded as files. */
+	const textsOf = async ({ tab }) => {
+		const { spared } = await load(api);
+		return texts(await found.of(tab.id)).filter((one) => !isSpared([hostOf(one.url)], spared));
+	};
+	/**
+	 * What a person can choose from, as `{ url, name, size, quality }`, or the words for why there is
+	 * nothing. A file is what it is, and a stream or a page comes in all of its qualities.
+	 */
 	const lookForBar = async (message, sender) => {
 		const door = new Door(await load(api), fetch);
 		const list = await played(message, sender);
 		const all = await Promise.all(
 			list.map(async (one, at) => {
-				if (one.kind !== "stream" || at >= MOST_ASKED) return { one, qualities: [] };
+				if (!hasQualities(one) || at >= MOST_ASKED) return { one, qualities: [] };
 				const [link] = await linksOf(one, sender);
 				// An older BloodLust knows no answer, and then the stream is there as it is.
-				return { one, qualities: (await door.qualities(link).catch(() => [])) ?? [] };
+				const qualities = await door.qualities(link).catch(() => undefined);
+				return { one, qualities: qualities ?? [], isEmpty: qualities?.length === 0 };
 			}),
 		);
 		// A player loads the list of all qualities, and after that the one it plays. Two films may differ in
 		// what comes after the question mark.
-		const inside = new Set(all.flatMap(({ qualities }) => qualities.map(({ url }) => url)));
-		const whole = all.filter(({ one, qualities }) => qualities.length > 0 || !inside.has(one.url));
-		return whole.flatMap(({ one: { url, name }, qualities }) => {
-			if (qualities.length === 0) return [{ url, name, quality: "" }];
-			return qualities.map(({ label }) => ({ url, name: whole.length === 1 ? label : `${label}, ${name}`, quality: label }));
+		const inside = new Set(all.flatMap(({ one, qualities }) => (one.kind === "stream" ? qualities.map(({ url }) => url) : [])));
+		// BloodLust has looked at the page itself and found nothing there.
+		const whole = all.filter(({ one, qualities, isEmpty }) => qualities.length > 0 || !(inside.has(one.url) || (one.kind === "page" && isEmpty)));
+		const isSilent = all.some(({ qualities }) => qualities.some(({ label }) => label.endsWith(SILENT)));
+		const joins = isSilent && (await door.hello().catch(() => ({}))).pages;
+		const named = (label) => (joins ? label.replace(SILENT, "") : label);
+		const films = whole.flatMap(({ one, qualities }) => {
+			if (qualities.length === 0) return [{ ...rowOf(one), name: one.name || sender.tab.title, quality: "" }];
+			const more = whole.length > 1 && one.name ? `, ${one.name}` : "";
+			return qualities.map(({ label, size: bytes }) => ({ url: one.url, name: named(label) + more, size: bytes ? size(bytes) : "", quality: label }));
 		});
+		const files = (await textsOf(sender)).map((one) => ({ ...rowOf(one), quality: "", text: true }));
+		return films.length + files.length === 0 && list.length > 0 ? NO_VIDEO : [...films, ...files];
 	};
-	const linksOf = async (one, sender) =>
-		withSecrets(api, [wish(one, sender.tab.title)], { page: sender.url, storeId: await storeOf(api, sender.tab) });
+	const linksOf = async (one, sender) => {
+		const links = await withSecrets(api, [wish(one, sender.tab.title)], { page: sender.url, storeId: await storeOf(api, sender.tab) });
+		if (!isWithoutAccount(one.url)) return links;
+		return links.map((link) => ({ ...link, headers: link.headers.filter(({ name }) => name.toLowerCase() !== "cookie") }));
+	};
 	/** Empty when BloodLust has it, or the words for why not. */
 	const takeForBar = async (message, sender) => {
-		const one = (await played(message, sender)).find((other) => isAt(other, message.take));
+		const one = [...(await played(message, sender)), ...(await textsOf(sender))].find((other) => isAt(other, message.take));
 		if (!one) return "The page plays something else by now.";
 		const [link] = await linksOf(one, sender);
-		const quality = one.kind === "stream" && typeof message.quality === "string" ? message.quality : "";
+		const quality = hasQualities(one) && typeof message.quality === "string" ? message.quality : "";
 		const trouble = await offer(await load(api), [{ ...link, quality }]);
 		if (trouble) await mark(api, trouble);
 		return trouble ?? "";

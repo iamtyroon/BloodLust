@@ -12,7 +12,7 @@ export const DEFAULTS = Object.freeze({
 	/** Only files that end like this, or all of them when there are none. */
 	endings: [],
 	/** Lay a bar over videos that play. */
-	bar: false,
+	bar: true,
 	/** Sites whose downloads stay with the browser. */
 	spared: [],
 	/** The browser keeps a download while this key is held: altKey, ctrlKey, shiftKey or "". */

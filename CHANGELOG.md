@@ -10,6 +10,9 @@ The extension:
 - In Firefox and its kin a stream or a film is known by its first bytes, too, where a server does not say what it
   sends.
 - The bar finds the files of a video that the page puts together itself, and not only its streams.
+- Videos of pages, MPEG-DASH streams and streams that keep their sound apart are loaded with `yt-dlp`.
+- Subtitles of a video are put into it, and can be saved as SRT files.
+- The bar says so when there is no video on a page.
 
 ## 1.1.0 (2026-12-31)
 

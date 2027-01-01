@@ -238,6 +238,9 @@ pub struct Quality {
     pub label: String,
     /// The address of its own list.
     pub url: String,
+    /// In bytes, where `yt-dlp` knows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -617,7 +620,7 @@ pub struct DraftItem {
     pub twin: Option<Id>,
     /// A file with this name is there, and no download has it.
     pub taken: bool,
-    /// Qualities of a stream, best first. Empty for a file.
+    /// Qualities of a stream or media page, best first. Empty for a plain file.
     pub variants: Vec<String>,
     pub variant: u32,
 }
@@ -930,12 +933,34 @@ pub enum UpdateState {
     Failed,
 }
 
+/// Metadata extracted from a web video/audio page by `yt-dlp`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaInfo {
+    pub title: String,
+    pub formats: Vec<MediaFormat>,
+}
+
+/// One selectable quality/format entry presented in the offer dialog.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaFormat {
+    pub label: String,
+    pub selector: String,
+    pub ext: String,
+    pub size: Option<u64>,
+    pub audio_only: bool,
+}
+
 /// What the core cannot do and the window can. None of these is about a running download.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum HostCall {
     /// Ask a server about a file, without fetching it. Answered with [`HostReply::Answer`].
     Look { request: Request },
+    /// Resolve a web video/audio page via `yt-dlp`. Answered with [`HostReply::Media`],
+    /// [`HostReply::Done`] when unsupported, or [`HostReply::Failed`].
+    ProbeMedia { request: Request },
     /// Fetch a small text, `limit` bytes at most. Answered with [`HostReply::Text`].
     Text { request: Request, limit: u64 },
     /// The same for bytes that are no text, such as the key of a stream. Answered with
@@ -973,6 +998,7 @@ pub enum HostCall {
 pub enum HostReply {
     Done,
     Answer(Answer),
+    Media(MediaInfo),
     Text {
         answer: Answer,
         body: String,
@@ -1110,6 +1136,18 @@ pub enum VeinOrder {
         /// Ask for the whole answer without a range. For servers that know none, with `from` 0.
         whole: bool,
         cipher: Option<Cipher>,
+    },
+    /// Download and merge a web video/audio page via `yt-dlp` and `ffmpeg` into `path`.
+    DrawMedia {
+        flow: u64,
+        lane: u64,
+        path: String,
+        request: Request,
+        selector: String,
+        ext: String,
+        audio_only: bool,
+        limit: u64,
+        groups: Vec<u64>,
     },
     /// This lane shall end earlier, at `until`, and is no lane with a cipher. Answered with
     /// [`VeinReport::Trimmed`].

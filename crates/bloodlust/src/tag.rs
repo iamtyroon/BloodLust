@@ -16,7 +16,7 @@ use crate::keys::Command;
 use crate::list::is_measured;
 use crate::pages::blades::state_of;
 use crate::view::{around, at_hand, zoom};
-use crate::{window, words};
+use crate::{peek, window, words};
 
 pub(crate) const SIZE: (f32, f32) = (420.0, 196.0);
 const TITLE: &str = "BloodLust, one download";
@@ -309,7 +309,8 @@ fn question(state: &State, look: &Look, draft: &Draft) -> El {
         .w_full()
         .h(space::LINE)
         .child(size)
-        .children(quality);
+        .children(quality)
+        .children(peek_at(look, &draft.items));
     below(space::SNUG)
         .key("question")
         .w_full()
@@ -322,6 +323,20 @@ fn question(state: &State, look: &Look, draft: &Draft) -> El {
         .child(facts)
         .child(rune::el().grow(1.0))
         .child(foot([flush(more), rune::el().grow(1.0), later, now]))
+}
+
+/// The list of a zip needs the room of the large window.
+fn peek_at(look: &Look, items: &[DraftItem]) -> Option<El> {
+    let [only] = items else {
+        return None;
+    };
+    let key = only.key;
+    peek::is_zip(only).then(|| {
+        Button::quiet(look, "tag/peek", "See inside").on_press(move |state: &mut State| {
+            state.ask_in_window();
+            state.peek(key);
+        })
+    })
 }
 
 /// The qualities of a stream. A menu would not fit into the window.

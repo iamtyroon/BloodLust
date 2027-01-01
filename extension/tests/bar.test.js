@@ -54,6 +54,9 @@ function page({ root = new HTMLElement(), fullscreenElement = null, answers, clo
 		chrome: { runtime: { id: "own", sendMessage } },
 		addEventListener: (name, listener) => (listeners[name] = listener),
 		requestAnimationFrame: () => {},
+		location: { href: "https://a.org/watch" },
+		setTimeout,
+		clearTimeout,
 	});
 	const settled = () => new Promise((next) => setImmediate(next));
 	const plays = (target, isTrusted = true) => {

@@ -167,10 +167,12 @@ fn a_browser_gets_in_with_its_key_only_and_only_while_it_may() {
 
     let (status, answer) = call(port, "GET /", extension, "");
     assert_eq!(status, 200);
-    assert!(answer.ends_with(&format!(
-        r#"{{"name":"BloodLust","version":"{}"}}"#,
+    // Whether it loads pages depends on what is installed here.
+    let hello = format!(
+        r#"{{"name":"BloodLust","version":"{}","pages":"#,
         env!("CARGO_PKG_VERSION")
-    )));
+    );
+    assert!(answer.contains(&hello));
     assert!(answer.contains("Access-Control-Allow-Origin: chrome-extension://abcdef\r\n"));
     let (status, answer) = call(port, "OPTIONS /offer", extension, "");
     assert_eq!(status, 204);
@@ -299,6 +301,7 @@ fn a_browser_with_the_key_hears_which_qualities_a_stream_has() {
     answer.send(vec![Quality {
         label: "720p".into(),
         url: "https://example.org/2.m3u8".into(),
+        size: None,
     }]);
     let (status, answer) = asks.join().unwrap();
     assert_eq!(status, 200);
@@ -329,6 +332,33 @@ fn a_browser_that_went_mad_is_slowed_down() {
     assert!(refused);
     let client = Client::find(&folder.0).unwrap();
     assert!((0..100).all(|_| client.downloads().is_ok()));
+}
+
+#[test]
+fn only_a_browser_asks_for_the_qualities_of_a_video() {
+    let folder = Folder::new("qualities");
+    let (door, hears) = door(&folder);
+    let port = browser(&door);
+    let key = format!("Authorization: Bearer {KEY}\r\n");
+    let link = Link {
+        url: "https://example.org/film".into(),
+        ..Link::default()
+    };
+    let body = serde_json::to_string(&link).unwrap();
+    assert_eq!(call(port, "POST /qualities", "", &body).0, 401);
+    let asks = std::thread::spawn(move || call(port, "POST /qualities", &key, &body));
+    let Knock::Qualities(heard, answer) = hears.recv().unwrap() else {
+        panic!("not a question");
+    };
+    assert_eq!(heard, link);
+    answer.send(vec![Quality {
+        label: "720p MP4".into(),
+        url: "https://example.org/film".into(),
+        size: Some(9),
+    }]);
+    let (status, answer) = asks.join().unwrap();
+    assert_eq!(status, 200);
+    assert!(answer.ends_with(r#"[{"label":"720p MP4","url":"https://example.org/film","size":9}]"#));
 }
 
 #[test]

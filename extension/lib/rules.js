@@ -16,6 +16,20 @@ export function isSpared(hosts, spared) {
 	return spared.some((site) => hosts.some((host) => host && isAt(host, site)));
 }
 
+/** Loading videos there needs no account, and an account that does it may be locked. */
+const WITHOUT_ACCOUNT = ["youtube.com", "youtube-nocookie.com", "youtu.be"];
+
+export function isWithoutAccount(url) {
+	return isSpared([hostOf(url)], WITHOUT_ACCOUNT);
+}
+
+/** Whether a page shows one video, as far as its address tells. */
+export function mayShowVideo(page) {
+	const host = hostOf(page);
+	if (!host) return false;
+	return !isAt(host, "youtube.com") || /^\/(watch|shorts\/|embed\/|live\/)/.test(new URL(page).pathname);
+}
+
 /**
  * Why a download that the browser has begun stays with it, or nothing when BloodLust takes it.
  *

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { media } from "../lib/found.js";
 import { start } from "../lib/watch.js";
 import { browser } from "./browser.js";
 
@@ -15,11 +16,12 @@ const FILE = {
 };
 
 /** A door that answers with this status, or with nothing. */
-function door(status) {
+function door(status, pages = false) {
 	const heard = [];
 	const fetch = async (url, options) => {
 		heard.push({ url, ...options, body: options.body && JSON.parse(options.body) });
 		if (!status) throw new TypeError("refused");
+		if (url.endsWith("/")) return Response.json({ name: "BloodLust", version: "1", pages });
 		return new Response(status === 204 ? null : "{}", { status });
 	};
 	return { heard, fetch };
@@ -296,6 +298,84 @@ test("the bar over a video offers what plays there, and sends it", async () => {
 	assert.equal((await run({ playing: film.url, take: film.url }, { status: 401 })).answer, "BloodLust does not know this browser. Enter the key from its settings.");
 });
 
+test("a page that puts its video together itself goes to BloodLust, if that can load it", async () => {
+	const tab = { id: 2, url: "https://www.youtube.com/watch?v=1", title: "The crypt" };
+	const cookies = { "www.youtube.com": [{ name: "a", value: "b", path: "/" }], "a.org": [{ name: "a", value: "b", path: "/" }] };
+	const run = async (page, { pages = true, take } = {}) => {
+		const api = browser({ cookies });
+		const { heard, fetch } = door(204, pages);
+		start(api, fetch);
+		const message = { playing: "blob:https://a.org/1", page, take };
+		const answer = await new Promise((next) => api.runtime.onMessage.fire(message, { tab, url: page }, next));
+		return { answer, offers: heard.filter(({ url }) => url.endsWith("/offer")).map(({ body }) => body.offer.links[0]) };
+	};
+	for (const page of [tab.url, "https://www.youtube.com/shorts/1", "https://a.org/film"]) {
+		assert.deepEqual((await run(page)).answer, [{ url: page, name: "", size: "", many: true }]);
+		assert.deepEqual((await run(page, { pages: false })).answer, []);
+	}
+	assert.deepEqual((await run("https://www.youtube.com/")).answer, []);
+	const sent = async (page) => {
+		const { answer, offers } = await run(page, { take: page });
+		assert.equal(answer, "");
+		return [offers[0].url, offers[0].headers.map(({ name }) => name)];
+	};
+	// An account that loads videos may be locked, and there it needs none.
+	assert.deepEqual(await sent(tab.url), [tab.url, ["User-Agent"]]);
+	assert.deepEqual(await sent("https://a.org/film"), ["https://a.org/film", ["User-Agent", "Cookie"]]);
+});
+
+test("the bar lists every quality once, and the one that is picked goes along", async () => {
+	const tab = { id: 2, url: "https://a.org/watch", title: "The crypt" };
+	const kept = { url: "https://cdn.org/master.m3u8", kind: "stream", size: null, name: "master.m3u8" };
+	const FROM_PAGE = [
+		{ label: "Best quality (MP4)", size: 90_000_000 },
+		{ label: "1080p MP4", size: 90_000_000 },
+		{ label: "720p MP4", size: null },
+		{ label: "Audio only (MP3)", size: 4_000_000 },
+	];
+	const run = async (message, list, answers) => {
+		const api = browser();
+		api.storage.session.kept["found:2"] = list;
+		const offers = [];
+		const fetch = async (url, { body }) => {
+			if (url.endsWith("/qualities")) return answers ? Response.json(answers(JSON.parse(body).url)) : new Response("", { status: 503 });
+			if (url.endsWith("/offer")) offers.push(...JSON.parse(body).offer.links);
+			return url.endsWith("/offer") ? new Response(null, { status: 204 }) : Response.json({ pages: true });
+		};
+		start(api, fetch);
+		const answer = await new Promise((next) => api.runtime.onMessage.fire({ playing: "blob:https://a.org/1", page: tab.url, ...message }, { tab, url: tab.url }, next));
+		return { answer, offers };
+	};
+	const names = ({ answer }) => answer.map(({ name, size }) => [name, size]);
+	assert.deepEqual(names(await run({ look: true }, [], () => FROM_PAGE)), [
+		["Best quality (MP4)", "90.0 MB"],
+		["1080p MP4", "90.0 MB"],
+		["720p MP4", ""],
+		["Audio only (MP3)", "4.0 MB"],
+	]);
+	// Nothing is on the page, or nobody could say.
+	assert.equal((await run({ look: true }, [], () => [])).answer, "BloodLust found no video on this page.");
+	assert.deepEqual(names(await run({ look: true }, [])), [["The crypt", ""]]);
+	assert.deepEqual(names(await run({ look: true }, [kept], () => [])), [["master.m3u8", ""]]);
+	// The sound of a stream comes along where BloodLust can load pages, and the label stays what it was.
+	const silent = (await run({ look: true }, [kept], () => [{ label: "1080p · without sound" }])).answer;
+	assert.deepEqual(silent.map(({ name, quality }) => [name, quality]), [["1080p", "1080p · without sound"]]);
+	// The other kind of stream is for `yt-dlp`, and is not one that BloodLust reads itself.
+	const dash = media({ url: "https://cdn.org/film.mpd", statusCode: 200 });
+	assert.equal((await run({ take: dash.url, quality: "720p MP4" }, [dash])).offers[0].stream, undefined);
+	// Subtitles that the page has loaded, but not the pieces of a stream.
+	const text = (name) => ({ url: `https://cdn.org/${name}`, kind: "text", size: 40_000, name });
+	const withTexts = [kept, text("english.srt"), ...[1, 2, 3, 4, 5].map((nth) => text(`part${nth}.vtt`))];
+	const listed = await run({ look: true }, withTexts, () => [{ label: "1080p" }, { label: "720p" }]);
+	assert.deepEqual(names(listed), [["1080p", ""], ["720p", ""], ["english.srt", "40.0 KB"]]);
+	assert.deepEqual(names(await run({ look: true }, withTexts)), [["master.m3u8", ""], ["english.srt", "40.0 KB"]]);
+	const file = await run({ take: text("english.srt").url }, withTexts);
+	assert.deepEqual([file.offers[0].url, file.offers[0].name], ["https://cdn.org/english.srt", "english.srt"]);
+
+	const { offers } = await run({ take: tab.url, quality: "720p MP4" }, []);
+	assert.deepEqual([offers[0].url, offers[0].quality], [tab.url, "720p MP4"]);
+});
+
 test("the bar lists each stream in all of its qualities, and none is lost", async () => {
 	const sender = { tab: { id: 2, url: "https://a.org/watch", title: "The crypt" }, url: "https://a.org/watch" };
 	const stream = (name) => ({ url: `https://cdn.org/${name}?t=1`, kind: "stream", size: null, name });
@@ -390,7 +470,7 @@ test("a film is known by its first bytes, and the page gets all of it", async ()
 	const kept = api.storage.session.kept["found:1"].map(({ url, kind, name }) => [url, kind, name]);
 	assert.deepEqual(kept, [["https://a.org/get?list=1", "stream", "get"], ["https://a.org/film", "video", "film.mp4"]]);
 	const tab = { id: 1, url: "https://a.org/film", title: "The crypt" };
-	await new Promise((next) => api.runtime.onMessage.fire({ playing: "blob:https://a.org/1", take: "https://a.org/get?list=1" }, { tab, url: tab.url }, next));
+	await new Promise((next) => api.runtime.onMessage.fire({ playing: "blob:https://a.org/1", page: tab.url, take: "https://a.org/get?list=1" }, { tab, url: tab.url }, next));
 	const [link] = heard.at(-1).body.offer.links;
 	assert.deepEqual([link.name, link.stream], ["The crypt", true]);
 });

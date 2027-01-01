@@ -57,7 +57,11 @@ impl State {
             }
             Knock::Qualities(link, answer) => {
                 // Without the core nobody can tell, and the browser hears so when this is dropped.
-                if self.dead.is_none() {
+                if self.dead.is_none() && !(link.stream || is_playlist(&link.url)) {
+                    if let Some(bridge) = &self.bridge {
+                        bridge.probe(link, answer);
+                    }
+                } else if self.dead.is_none() {
                     self.questions += 1;
                     self.asked.insert(self.questions, answer);
                     let number = self.questions;
@@ -90,6 +94,12 @@ impl State {
             }
         }
     }
+}
+
+/// Only the core can read these, and it needs no other program for it.
+fn is_playlist(url: &str) -> bool {
+    let path = url.split(['?', '#']).next().unwrap_or_default();
+    path.to_ascii_lowercase().ends_with(".m3u8")
 }
 
 /// Whether the core has to do something about it that a person waits to see.

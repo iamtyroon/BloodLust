@@ -9,14 +9,14 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
-use bloodlust_host::door::{Door, Knock};
+use bloodlust_host::door::{Answer, Door, Knock};
 use bloodlust_host::system::Folders;
 use bloodlust_host::{Host, Inside};
 use bloodlust_link::protocol::{
-    After, Browser, Event, FoundFile, Hello, HostCall, HostReply, Id, Msg, Notice, NoticeAction,
-    Tone,
+    After, Browser, Event, FoundFile, Header, Hello, HostCall, HostReply, Id, Link, Msg, Notice,
+    NoticeAction, Quality, Request, Tone,
 };
 use bloodlust_link::{Core, Death, Output, Voice, find_core};
 use rune::{LocalTime, Waker};
@@ -75,6 +75,8 @@ pub(crate) struct Live {
     inbox: Arc<Inbox>,
     folders: Result<Folders, String>,
     core: RefCell<Option<Core>>,
+    /// That of the core. It ends with it.
+    host: RefCell<Weak<Host>>,
     door: Option<Door>,
     /// What the door for browsers is open with now.
     browser: RefCell<Option<Browser>>,
@@ -102,6 +104,7 @@ impl Bridge {
             inbox,
             folders,
             core: RefCell::new(None),
+            host: RefCell::default(),
             door,
             browser: RefCell::new(None),
         };
@@ -174,6 +177,31 @@ impl Bridge {
         }
     }
 
+    /// Asks `yt-dlp` what there is of the video on a page, while the browser waits. Nothing is an
+    /// answer, too.
+    pub(crate) fn probe(&self, link: Link, answer: Answer<Vec<Quality>>) {
+        let Self::Live(live) = self else {
+            return;
+        };
+        let Some(host) = live.host.borrow().upgrade() else {
+            return;
+        };
+        let url = link.url.clone();
+        let request = request_of(link);
+        host.call(HostCall::ProbeMedia { request }, move |reply| {
+            let formats = match reply {
+                HostReply::Media(info) => info.formats,
+                _ => Vec::new(),
+            };
+            let all = formats.into_iter().map(|own| Quality {
+                label: own.label,
+                url: url.clone(),
+                size: own.size,
+            });
+            answer.send(all.collect());
+        });
+    }
+
     /// Starts the core again after [`Incoming::Died`].
     pub(crate) fn restart(&self) {
         if let Self::Live(live) = self {
@@ -232,12 +260,15 @@ impl Live {
         // there first, and nothing is reported before there was work.
         let voice: Arc<OnceLock<Voice>> = Arc::default();
         let reports = Arc::clone(&voice);
-        let host = Host::start(&folders.data, move |report| {
-            if let Some(voice) = reports.get() {
-                voice.send(Msg::Vein(report));
-            }
-        })
-        .map_err(|error| format!("The network could not be set up: {error}."))?;
+        let host = Arc::new(
+            Host::start(&folders.data, move |report| {
+                if let Some(voice) = reports.get() {
+                    voice.send(Msg::Vein(report));
+                }
+            })
+            .map_err(|error| format!("The network could not be set up: {error}."))?,
+        );
+        self.host.replace(Arc::downgrade(&host));
         let inbox = Arc::clone(&self.inbox);
         let answers = Arc::clone(&voice);
         let core = Core::start(&path, hello(folders), move |output| match output {
@@ -287,80 +318,18 @@ impl Live {
     }
 }
 
-/// Without a door nobody can reach us, and a person who sends a link would wonder why.
-fn open_door(data: &Path, inbox: &Arc<Inbox>) -> Option<Door> {
-    let hears = Arc::clone(inbox);
-    let door = Door::open(data, move |knock| hears.put(Incoming::Knock(knock)));
-    let closed = |error| {
-        let notice = Notice {
-            tone: Tone::Bad,
-            message: "Browsers and the command line cannot reach this window.".to_owned(),
-            hint: format!("The system says: {error}."),
-            action: NoticeAction::None,
-        };
-        inbox.put(Incoming::Event(Event::Notice(notice)));
-    };
-    door.map_err(closed).ok()
-}
-
-/// The window hears that the keyring is asked now, and that it has answered.
-fn watched(
-    inbox: &Arc<Inbox>,
-    id: Id,
-    answer: impl FnOnce(HostReply) + Send + 'static,
-) -> impl FnOnce(HostReply) + Send + 'static {
-    inbox.put(Incoming::Asked(id));
-    let inbox = Arc::clone(inbox);
-    move |reply| {
-        answer(reply);
-        inbox.put(Incoming::Answered(id));
+/// What the browser would have sent for this link.
+/// What the browser would send along for this link.
+fn request_of(link: Link) -> Request {
+    let is_agent = |own: &Header| own.name.eq_ignore_ascii_case("user-agent");
+    let (agent, headers): (Vec<Header>, Vec<Header>) = link.headers.into_iter().partition(is_agent);
+    Request {
+        url: link.url,
+        headers,
+        user_agent: agent.into_iter().next().unwrap_or_default().value,
+        referrer: link.page,
+        ..Request::default()
     }
-}
-
-fn hello(folders: &Folders) -> Hello {
-    Hello {
-        app_version: env!("CARGO_PKG_VERSION").to_owned(),
-        data_dir: folders.data.to_string_lossy().into_owned(),
-        download_dir: folders.downloads.to_string_lossy().into_owned(),
-        os: std::env::consts::OS.to_owned(),
-        utc_offset: LocalTime::at(figures::now()).offset / 60,
-    }
-}
-
-impl Inbox {
-    /// What says everything that an older one said takes its place, so a window that sleeps for an
-    /// hour wakes to a handful of things.
-    fn put(&self, new: Incoming) {
-        let mut items = lock(&self.items);
-        if let Incoming::Event(new) = &new {
-            items.retain(|old| match old {
-                Incoming::Event(old) => !replaces(new, old),
-                _ => true,
-            });
-        }
-        items.push_back(new);
-        drop(items);
-        (self.wake)();
-    }
-}
-
-fn replaces(new: &Event, old: &Event) -> bool {
-    matches!(
-        (new, old),
-        (Event::Pulse(_), Event::Pulse(_))
-            | (Event::Detail(_), Event::Detail(_))
-            | (Event::Draft(_), Event::Draft(_))
-            | (Event::Queues(_), Event::Queues(_))
-            | (Event::Categories(_), Event::Categories(_))
-            | (Event::Sites(_), Event::Sites(_))
-            | (Event::Settings(_), Event::Settings(_))
-            | (Event::Countdown(_), Event::Countdown(_))
-            | (Event::Update(_), Event::Update(_))
-    )
-}
-
-fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
-    what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]

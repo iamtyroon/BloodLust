@@ -2,8 +2,8 @@
 
 /** Long enough for a busy computer, and short enough for a person who waits. */
 const PATIENCE = 4000;
-/** The server of a stream is asked, too. BloodLust itself waits no longer than this. */
-const LONG_PATIENCE = 10000;
+/** A site has to be asked for the qualities of a video, and some take their time. */
+const LONG_PATIENCE = 60000;
 
 /**
  * `away`: nobody is there. `late`: it does not answer in time. `unsure`: the same, and it may have
@@ -34,6 +34,11 @@ export class Door {
 	/** Those that a stream has, as `{ label, url }`, the best first. */
 	qualities(link) {
 		return this.#ask("POST", "/qualities", link, LONG_PATIENCE);
+	}
+
+	/** Who is there, and whether it loads the videos of pages. */
+	hello() {
+		return this.#ask("GET", "/");
 	}
 
 	downloads() {

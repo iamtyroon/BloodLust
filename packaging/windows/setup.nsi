@@ -3,7 +3,8 @@
 ; With /S there is no window at all. uninstall.exe then keeps the settings and the list, and deletes
 ; them with /ALL, which answers its question.
 ;
-; Built by `cargo xtask package`, which defines VERSION, FILES, ICON and OUT.
+; Built by `cargo xtask package`, which defines VERSION, FILES, ICON and OUT, and optionally
+; HAS_FFMPEG, HAS_FFPROBE and HAS_YTDLP.
 
 Unicode true
 ManifestDPIAware true
@@ -82,13 +83,14 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-only"
   ${EndIf}
 !macroend
 
-; Leaves the error flag set when a program that is there cannot be written to: it runs.
+; Sets $R2 when a program that is there cannot be written to: it runs. The error flag of one file must
+; not count for the next, or that one is never closed and then looks as if it ran.
 !macro TryOpen file
   ${If} ${FileExists} "${file}"
+    ClearErrors
     FileOpen $R1 "${file}" a
-    ; Asking for the flag clears it.
     ${If} ${Errors}
-      SetErrors
+      StrCpy $R2 1
     ${Else}
       FileClose $R1
     ${EndIf}
@@ -123,10 +125,13 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-only"
 !macro WaitUntilClosed
   StrCpy $R0 0
   ${Do}
-    ClearErrors
+    StrCpy $R2 0
     !insertmacro TryOpen "$INSTDIR\bloodlust.exe"
     !insertmacro TryOpen "$INSTDIR\bloodlust-core.exe"
-    ${IfNot} ${Errors}
+    !insertmacro TryOpen "$INSTDIR\yt-dlp.exe"
+    !insertmacro TryOpen "$INSTDIR\ffmpeg.exe"
+    !insertmacro TryOpen "$INSTDIR\ffprobe.exe"
+    ${If} $R2 = 0
       ${Break}
     ${EndIf}
     IntOp $R0 $R0 + 1
@@ -143,6 +148,9 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-only"
         ; In this order: an app without its core starts another.
         !insertmacro End "$INSTDIR\bloodlust.exe"
         !insertmacro End "$INSTDIR\bloodlust-core.exe"
+        !insertmacro End "$INSTDIR\yt-dlp.exe"
+        !insertmacro End "$INSTDIR\ffmpeg.exe"
+        !insertmacro End "$INSTDIR\ffprobe.exe"
       ${EndIf}
     ${EndIf}
     Sleep 250
@@ -194,6 +202,15 @@ Section
   File "${FILES}\bloodlust.exe"
   File "${FILES}\bloodlust-core.exe"
   File "${FILES}\vcruntime140.dll"
+  !ifdef HAS_FFMPEG
+    File "${FILES}\ffmpeg.exe"
+  !endif
+  !ifdef HAS_FFPROBE
+    File "${FILES}\ffprobe.exe"
+  !endif
+  !ifdef HAS_YTDLP
+    File "${FILES}\yt-dlp.exe"
+  !endif
   ; Without a window nobody sees a file fail, and an old app beside a new core would not work.
   ${If} ${Errors}
     SetErrorLevel 2
@@ -270,6 +287,9 @@ Section Uninstall
   Delete "$INSTDIR\bloodlust.exe"
   Delete "$INSTDIR\bloodlust-core.exe"
   Delete "$INSTDIR\vcruntime140.dll"
+  Delete "$INSTDIR\ffmpeg.exe"
+  Delete "$INSTDIR\ffprobe.exe"
+  Delete "$INSTDIR\yt-dlp.exe"
   Delete "$INSTDIR\THIRD_PARTY_NOTICES.md"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\uninstall.exe"

@@ -5,18 +5,21 @@ use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bloodlust_link::protocol::{Download, Id, Offer, Status, Via};
+use bloodlust_link::protocol::{Download, Id, Link, Offer, Status, Via};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Semaphore, oneshot};
 use tokio::time::{Instant, sleep, timeout};
 
-use super::{Answer, Hear, Knock};
+use super::{Answer, Hear, Knock, Quality};
 use crate::lock;
+use crate::media::Tools;
 
 /// Who has not said everything in this time is sent away.
 const PATIENCE: Duration = Duration::from_secs(10);
+/// A site may take its time to say which qualities a video has.
+const LONGEST_ANSWER: Duration = Duration::from_secs(60);
 /// Calls at the same time. More have to wait.
 const MOST: usize = 32;
 const LONGEST_HEAD: usize = 16 * 1024;
@@ -55,6 +58,9 @@ pub(super) struct Which {
 pub(super) struct Hello {
     pub(super) name: String,
     version: String,
+    /// Whether a page with a video may be offered, and not only files.
+    #[serde(default)]
+    pages: bool,
 }
 
 #[derive(Debug, Default)]
@@ -93,7 +99,7 @@ pub(super) async fn serve(listener: TcpListener, way: Arc<Way>) {
                 let way = Arc::clone(&way);
                 tokio::spawn(async move {
                     // Slow or gone: either way there is nobody to tell.
-                    let _ = timeout(PATIENCE, way.attend(stream)).await;
+                    let _ = way.attend(stream).await;
                     drop(place);
                 });
             }
@@ -115,28 +121,43 @@ impl Way {
     }
 
     async fn attend(&self, mut stream: TcpStream) -> io::Result<()> {
-        let mut bytes = Vec::new();
-        let (reply, origin) = match read_head(&mut stream, &mut bytes).await? {
-            Ok(mut call) => {
-                let origin = call.origin.take_if(|origin| self.may_ask(origin));
-                let reply = match self.check(&call) {
-                    Ok(()) if call.method == "OPTIONS" => Ok(None),
-                    Ok(()) => {
-                        read_body(&mut stream, &mut call).await?;
-                        self.answer(call).await
-                    }
-                    Err(refusal) => Err(refusal),
-                };
-                (reply, origin)
-            }
-            Err(refusal) => (Err(refusal), None),
+        let (heard, origin) = timeout(PATIENCE, self.hear_out(&mut stream)).await??;
+        let reply = match heard {
+            Ok(call) if call.method == "OPTIONS" => Ok(None),
+            Ok(call) => timeout(LONGEST_ANSWER, self.answer(call))
+                .await
+                .unwrap_or(Err(NOBODY)),
+            Err(refusal) => Err(refusal),
         };
-        stream.write_all(&spell(&reply, origin.as_deref())).await?;
-        stream.shutdown().await?;
-        // What was not read would make the system throw the answer away.
-        let mut rest = stream.take(LONGEST_BODY as u64);
-        tokio::io::copy(&mut rest, &mut tokio::io::sink()).await?;
+        let answered = async {
+            stream.write_all(&spell(&reply, origin.as_deref())).await?;
+            stream.shutdown().await?;
+            // What was not read would make the system throw the answer away.
+            let mut rest = stream.take(LONGEST_BODY as u64);
+            tokio::io::copy(&mut rest, &mut tokio::io::sink()).await
+        };
+        timeout(PATIENCE, answered).await??;
         Ok(())
+    }
+
+    /// Reads a call to its end, or refuses it before that. With it comes the extension that has to
+    /// be told that it may read the answer.
+    async fn hear_out(
+        &self,
+        stream: &mut TcpStream,
+    ) -> io::Result<(Result<Call, Refusal>, Option<String>)> {
+        let mut call = match read_head(stream, &mut Vec::new()).await? {
+            Ok(call) => call,
+            Err(refusal) => return Ok((Err(refusal), None)),
+        };
+        let origin = call.origin.take_if(|origin| self.may_ask(origin));
+        if let Err(refusal) = self.check(&call) {
+            return Ok((Err(refusal), origin));
+        }
+        if call.method != "OPTIONS" {
+            read_body(stream, &mut call).await?;
+        }
+        Ok((Ok(call), origin))
     }
 
     /// Only an extension of a browser may say where it comes from.
@@ -187,6 +208,7 @@ impl Way {
                 return json(&Hello {
                     name: "BloodLust".into(),
                     version: env!("CARGO_PKG_VERSION").into(),
+                    pages: Tools::can_load_pages(),
                 });
             }
             ("GET", "/downloads") => return self.downloads().await,

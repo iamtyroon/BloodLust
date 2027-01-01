@@ -36,11 +36,11 @@ test("each rule keeps what it is for, and nothing else", () => {
 	assert.equal(stays({ filename: "miso" }, { endings: ["iso"] }), "ending");
 });
 
-test("the bar over videos waits until a person turns it on, also after an update", async () => {
+test("the bar over videos is there until a person turns it off", async () => {
 	const { storage } = browser({ settings: { takes: true, hold: "altKey" } });
-	assert.equal((await load({ storage })).bar, false);
-	await storage.local.set({ bar: true });
 	assert.equal((await load({ storage })).bar, true);
+	await storage.local.set({ bar: false });
+	assert.equal((await load({ storage })).bar, false);
 });
 
 test("lists are read in every way people write them", () => {

@@ -82,6 +82,8 @@ pub struct World {
     /// Of a hundred things, how many go wrong.
     trouble: u64 = 0
     web: Map<str, Served> = Map.new()
+    /// What `yt-dlp` knows of an address.
+    media: Map<str, MediaInfo> = Map.new()
     /// What was asked for to see what is behind a link.
     peeks: Vec<Request> = []
     /// No time passes and no lane goes on, but for a test that says so.
@@ -442,6 +444,7 @@ pub fn World.answer(mut w: World, move call: HostCall) -> HostReply {
             if a.status >= 400 { return .Failed(trouble_with(.Status, .Some(a.clone()))) }
             .Answer(if wants_all(request, a) { Answer { status: 200, ranges: false, ..a } } else { a })
         }
+        .ProbeMedia { request } => if w.media.get_view(request.url) is .Some(m) { .Media(MediaInfo { title: m.title.clone(), formats: [f.clone() for f in m.formats] }) } else { .Done }
         .Text { request, .. } => {
             if w.is_unlucky() { return .Failed(trouble_with(.Silence, .None)) }
             let a = w.answer_of(request.url)
@@ -541,6 +544,7 @@ pub fn World.do_order(mut w: World, move order: VeinOrder) {
             w.reports.push(.Closed { flow })
         }
         .Limit { group, rate } => if rate == 0 { let _ = w.limits.remove(group) } else { w.limits.insert(group, rate) }
+        .DrawMedia { .. } => {}
         .Network { .. } => {}
     }
 }

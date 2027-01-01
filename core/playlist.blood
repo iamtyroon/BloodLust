@@ -59,6 +59,9 @@ pub fn is_playlist(media: str, url: str) -> bool {
         || ending_of_url(url) == "m3u8"
 }
 
+/// The other kind of stream. Only `yt-dlp` can put its pieces together.
+pub fn is_dash(a: Answer, url: str) -> bool { media_of(a.media) == "application/dash+xml" || ending_of_url(url) == "mpd" }
+
 /// The name of the file that a stream becomes. The ending is a guess until the pieces are known.
 pub fn stream_name(name: str) -> str {
     let ending = ending_of(name)

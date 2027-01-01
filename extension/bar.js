@@ -11,6 +11,8 @@
 	/** Between two questions about the same video, in case its stream is not known yet. */
 	const PAUSE = 1000;
 	const GAP = 12;
+	/** How BloodLust names subtitles: the language, and whether a machine has written them. */
+	const SUBTITLES = /^Subtitles \(([\w-]+)(.*)\)$/;
 	const DROP = "M8 1C9.600 6.200 14 8.600 14 13A6 6 0 0 1 2 13C2 8.600 6.400 6.200 8 1Z";
 	/** The colours are those of `look.css`, which a page cannot see. */
 	const LOOK = `
@@ -57,9 +59,10 @@
 		.take:hover:enabled .drop { fill: #fcf3e2; }
 		.close { flex: none; padding: 6px 11px; border-left: 1px solid #2b231f; }
 		.close svg { width: 10px; height: 10px; stroke: currentColor; stroke-width: 1.5; }
-		.list { position: relative; max-height: 180px; overflow-y: auto; border-top: 1px solid #2b231f; scrollbar-width: thin; }
-		.list button { width: 100%; font-weight: 400; }
+		.list { position: relative; max-height: 292px; overflow-y: auto; border-top: 1px solid #2b231f; scrollbar-width: thin; }
+		.list button { width: 100%; min-height: 32px; font-weight: 400; justify-content: space-between; }
 		.list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+		.list p { margin: 0; padding: 8px 12px 2px; border-top: 1px solid #2b231f; color: #b8a998; font-size: 13px; font-weight: 400; }
 		[hidden] { display: none; }`;
 
 	const played = new Set();
@@ -88,6 +91,8 @@
 		if (over || event.target === shown?.host) show(over ?? shown.video);
 	}, { capture: true, passive: true });
 
+	/** Some sites show one film after another without loading a new page, or in the same video. */
+	const placeOf = (video) => `${location.href} ${video.currentSrc}`;
 	/** Nothing is laid over what fills the screen. */
 	const isSeen = (video) => !document.fullscreenElement && video.checkVisibility({ visibilityProperty: true, opacityProperty: true });
 	const isIn = ({ clientX: x, clientY: y }, box) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
@@ -98,9 +103,9 @@
 	}
 
 	async function show(video) {
-		const src = video.currentSrc;
+		const place = placeOf(video);
 		if (shown?.video === video) {
-			if (shown.src === src) {
+			if (shown.place === place) {
 				meant = video;
 				hideAt = Math.max(hideAt, Date.now() + STAYS);
 				return;
@@ -110,13 +115,13 @@
 		const { width, height } = video.getBoundingClientRect();
 		// What repeats without a sound is a moving picture of the page.
 		const decoration = video.muted && video.loop;
-		if (closed.get(video) === src || !isSeen(video) || decoration || width < SMALLEST.width || height < SMALLEST.height) return;
+		if (closed.get(video) === place || !isSeen(video) || decoration || width < SMALLEST.width || height < SMALLEST.height) return;
 		meant = video;
 		const last = asked.get(video);
-		if (last?.src === src && Date.now() < last.at + PAUSE) return;
-		const own = { src, at: Date.now() };
+		if (last?.place === place && Date.now() < last.at + PAUSE) return;
+		const own = { place, at: Date.now() };
 		asked.set(video, own);
-		const choices = await ask({ playing: src });
+		const choices = await ask({ playing: video.currentSrc, page: location.href });
 		if (meant !== video) {
 			// Nobody has seen this answer, so whoever comes back may ask again at once.
 			if (asked.get(video) === own) asked.delete(video);
@@ -124,9 +129,9 @@
 		}
 		// It may have gone on to something else meanwhile, or somebody has closed the bar that another
 		// answer has brought.
-		if (!choices?.length || video.currentSrc !== src || closed.get(video) === src) return;
+		if (!choices?.length || placeOf(video) !== place || closed.get(video) === place) return;
 		drop();
-		shown = { video, src, ...draw(video, choices) };
+		shown = { video, place, ...draw(video, choices) };
 		hideAt = Date.now() + STAYS;
 		follow(shown);
 	}
@@ -147,7 +152,7 @@
 		const { video, host, root } = bar;
 		const box = video.getBoundingClientRect();
 		const gone = !isSeen(video) || box.width === 0;
-		if (host.matches(":hover") || root.querySelector(":focus-visible")) hideAt = Math.max(hideAt, Date.now() + STAYS);
+		if (host.matches(":hover") || root.querySelector(":focus-visible") || bar.isBusy()) hideAt = Math.max(hideAt, Date.now() + STAYS);
 		if (gone || Date.now() > hideAt) {
 			drop();
 			return;
@@ -168,6 +173,7 @@
 		for (const [name, value] of [["all", "initial"], ["direction", "ltr"], ["position", "fixed"], ["z-index", "2147483647"]]) {
 			host.style.setProperty(name, value, "important");
 		}
+		const bar = element("div", "bar");
 		const words = element("span", "", "Download video");
 		words.setAttribute("role", "status");
 		const take = element("button", "take");
@@ -188,38 +194,49 @@
 
 		// Only a person may press these, and not a script of the page.
 		const press = (button, act) => button.addEventListener("click", (event) => event.isTrusted && act());
-		const send = async ({ url, quality }) => {
+		const send = async ({ url, quality = "" }) => {
 			take.disabled = true;
 			fold(true);
-			const trouble = await ask({ playing: video.currentSrc, take: url, quality });
+			const trouble = await ask({ playing: video.currentSrc, page: location.href, take: url, quality });
 			words.textContent = trouble === "" ? "Sent to BloodLust" : (trouble ?? "Reload the page and try again.");
 			size.hidden = true;
 			take.disabled = trouble === "";
 			hideAt = Date.now() + STAYS;
 		};
 		const fill = () => {
-			const made = rows.map((one) => {
+			const made = (all) => all.map((one) => {
 				const row = element("button");
-				row.title = one.url;
-				row.append(element("span", "", one.name));
+				const name = inWords(one.name);
+				row.title = one.quality ? name : one.url;
+				row.append(element("span", "", name), element("small", "", one.size));
 				press(row, () => send(one));
 				return row;
 			});
-			list.replaceChildren(...made);
+			const isText = ({ name, text }) => text || SUBTITLES.test(name);
+			const texts = rows.filter(isText);
+			list.replaceChildren(...made(rows.filter((one) => !isText(one))));
+			if (texts.length === 0) return;
+			// Those that a person wrote are in the film already.
+			const inside = texts.some(({ name }) => SUBTITLES.test(name) && !name.includes("automatic"));
+			list.append(element("p", "", inside ? "Subtitles, also inside the video" : "Subtitles"), ...made(texts));
 		};
 		fill();
+		/** Asks once which qualities there are. It begins when the pointer comes near, so that the list is there sooner. */
 		let looked;
-		/** Asks once. It begins when the pointer comes near, so that the list is there sooner. */
+		let nothing = "";
 		const look = () => {
-			looked ??= ask({ playing: video.currentSrc, look: true }).then((found) => {
-				if (!found?.length) return;
-				rows = found;
-				fill();
-			});
+			looked ??= many
+				? ask({ playing: video.currentSrc, page: location.href, look: true }).then((found) => {
+						nothing = typeof found === "string" ? found : "";
+						if (nothing || !found?.length) return;
+						rows = found;
+						fill();
+					})
+				: Promise.resolve();
 			return looked;
 		};
 		press(close, () => {
-			closed.set(video, video.currentSrc);
+			closed.set(video, placeOf(video));
 			drop();
 		});
 		press(take, async () => {
@@ -227,34 +244,51 @@
 				fold(true);
 				return;
 			}
-			if (many) {
-				const said = words.textContent;
+			const said = words.textContent;
+			const wait = setTimeout(() => {
 				words.textContent = "Looking for qualities";
-				take.disabled = true;
-				hideAt = Date.now() + LIST_STAYS;
-				await look();
-				// Somebody has closed it, or something else plays by now.
-				if (shown?.host !== host) return;
-				if (video.currentSrc !== shown.src) {
-					drop();
-					return;
-				}
-				words.textContent = said;
-				take.disabled = false;
+				bar.busy = true;
+			}, 150);
+			await look();
+			clearTimeout(wait);
+			bar.busy = false;
+			// Somebody has closed it, or something else plays by now.
+			if (shown?.host !== host) return;
+			if (placeOf(video) !== shown.place) {
+				drop();
+				return;
 			}
+			if (nothing) {
+				words.textContent = nothing;
+				hideAt = Date.now() + STAYS;
+				// The next press asks again.
+				looked = undefined;
+				return;
+			}
+			words.textContent = said;
 			if (rows.length === 1) send(rows[0]);
 			else fold(false);
 		});
-		if (many) take.addEventListener("pointerenter", look);
+		take.addEventListener("pointerenter", look);
 
 		const line = element("div", "line");
 		line.append(take, close);
-		const bar = element("div", "bar");
 		bar.append(line, list);
 		const root = host.attachShadow({ mode: "closed" });
 		root.append(element("style", "", LOOK), bar);
 		document.documentElement.append(host);
-		return { host, root };
+		return { host, root, isBusy: () => bar.busy };
+	}
+
+	/** `Subtitles (de)` is `German`, in the language of the browser. */
+	function inWords(name) {
+		const [, code, rest] = name.match(SUBTITLES) ?? [];
+		if (!code) return name;
+		try {
+			return `${new Intl.DisplayNames(undefined, { type: "language" }).of(code.replaceAll("_", "-"))}${rest}`;
+		} catch {
+			return `${code}${rest}`;
+		}
 	}
 
 	function element(kind, name = "", text = "") {
