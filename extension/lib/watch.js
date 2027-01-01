@@ -12,6 +12,8 @@ import { size } from "./words.js";
 /** A click with the key held is for a download that begins this soon. */
 const HELD_FOR = 5000;
 const MOST_POSTED = 50;
+/** So many bytes tell what a file is. */
+const FIRST = 16;
 const EVERYWHERE = ["http://*/*", "https://*/*"];
 const WATCHED = { urls: EVERYWHERE, types: ["media", "xmlhttprequest", "object", "other"] };
 const NOWHERE = "The page keeps this in its own memory. What it has loaded is behind the button of BloodLust in the browser.";
@@ -66,14 +68,20 @@ export function start(api, fetch = undefined) {
 			(answer) => {
 				if (answer.tabId < 0 || media(answer) || !isVague(answer)) return;
 				const filter = api.webRequest.filterResponseData(answer.requestId);
-				filter.ondata = ({ data }) => {
-					// The page gets it at once, and all that follows goes past us.
-					filter.write(data);
+				const first = [];
+				const look = () => {
+					// All that follows goes past us.
 					filter.disconnect();
-					const one = mediaInside(answer, new Uint8Array(data, 0, Math.min(data.byteLength, 16)));
+					const one = mediaInside(answer, first);
 					if (one) found.add(answer.tabId, one);
 				};
-				filter.onstop = () => filter.disconnect();
+				filter.ondata = ({ data }) => {
+					// The page gets it at once. The beginning may come in several parts.
+					filter.write(data);
+					first.push(...new Uint8Array(data, 0, Math.min(data.byteLength, FIRST - first.length)));
+					if (first.length === FIRST) look();
+				};
+				filter.onstop = look;
 			},
 			WATCHED,
 			["blocking", "responseHeaders"],

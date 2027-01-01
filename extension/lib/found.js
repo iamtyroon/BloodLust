@@ -11,6 +11,8 @@ const SMALLEST = 100_000;
 const MOST = 50;
 /** More than so many whose addresses only differ in their numbers are pieces. */
 const MOST_ALIKE = 3;
+/** Whatever is larger is no piece, and may be one of several films. */
+const LARGEST_PIECE = 50_000_000;
 /** What servers call a file that they know nothing about. Many scripts say HTML where they send something else. */
 const VAGUE = /^(|text\/(plain|html)|(application|binary)\/(octet-stream|x-binary|binary|force-download))$/;
 
@@ -81,7 +83,7 @@ export function behind(list, src) {
 /** The pieces of a stream only differ in their numbers. */
 function withoutPieces(list) {
 	const alike = ({ url }) => bare(url).replace(/\d+/g, "0");
-	return list.filter((one) => list.filter((other) => alike(other) === alike(one)).length <= MOST_ALIKE);
+	return list.filter((one) => one.size >= LARGEST_PIECE || list.filter((other) => alike(other) === alike(one)).length <= MOST_ALIKE);
 }
 
 /** The title of the page says more than `master.m3u8`. */
