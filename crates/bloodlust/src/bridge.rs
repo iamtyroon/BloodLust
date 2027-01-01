@@ -318,6 +318,82 @@ impl Live {
     }
 }
 
+/// Without a door nobody can reach us, and a person who sends a link would wonder why.
+fn open_door(data: &Path, inbox: &Arc<Inbox>) -> Option<Door> {
+    let hears = Arc::clone(inbox);
+    let door = Door::open(data, move |knock| hears.put(Incoming::Knock(knock)));
+    let closed = |error| {
+        let notice = Notice {
+            tone: Tone::Bad,
+            message: "Browsers and the command line cannot reach this window.".to_owned(),
+            hint: format!("The system says: {error}."),
+            action: NoticeAction::None,
+        };
+        inbox.put(Incoming::Event(Event::Notice(notice)));
+    };
+    door.map_err(closed).ok()
+}
+
+/// The window hears that the keyring is asked now, and that it has answered.
+fn watched(
+    inbox: &Arc<Inbox>,
+    id: Id,
+    answer: impl FnOnce(HostReply) + Send + 'static,
+) -> impl FnOnce(HostReply) + Send + 'static {
+    inbox.put(Incoming::Asked(id));
+    let inbox = Arc::clone(inbox);
+    move |reply| {
+        answer(reply);
+        inbox.put(Incoming::Answered(id));
+    }
+}
+
+fn hello(folders: &Folders) -> Hello {
+    Hello {
+        app_version: env!("CARGO_PKG_VERSION").to_owned(),
+        data_dir: folders.data.to_string_lossy().into_owned(),
+        download_dir: folders.downloads.to_string_lossy().into_owned(),
+        os: std::env::consts::OS.to_owned(),
+        utc_offset: LocalTime::at(figures::now()).offset / 60,
+    }
+}
+
+impl Inbox {
+    /// What says everything that an older one said takes its place, so a window that sleeps for an
+    /// hour wakes to a handful of things.
+    fn put(&self, new: Incoming) {
+        let mut items = lock(&self.items);
+        if let Incoming::Event(new) = &new {
+            items.retain(|old| match old {
+                Incoming::Event(old) => !replaces(new, old),
+                _ => true,
+            });
+        }
+        items.push_back(new);
+        drop(items);
+        (self.wake)();
+    }
+}
+
+fn replaces(new: &Event, old: &Event) -> bool {
+    matches!(
+        (new, old),
+        (Event::Pulse(_), Event::Pulse(_))
+            | (Event::Detail(_), Event::Detail(_))
+            | (Event::Draft(_), Event::Draft(_))
+            | (Event::Queues(_), Event::Queues(_))
+            | (Event::Categories(_), Event::Categories(_))
+            | (Event::Sites(_), Event::Sites(_))
+            | (Event::Settings(_), Event::Settings(_))
+            | (Event::Countdown(_), Event::Countdown(_))
+            | (Event::Update(_), Event::Update(_))
+    )
+}
+
+fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+    what.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// What the browser would send along for this link.
 fn request_of(link: Link) -> Request {
     let is_agent = |own: &Header| own.name.eq_ignore_ascii_case("user-agent");
