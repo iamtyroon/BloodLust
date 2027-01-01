@@ -378,6 +378,24 @@ test "the browser hears of the qualities behind a login after a new start, too" 
     assert asked.any({ p => p == "word" }) && w.window.qualities.any({ q => q.0 == 5 && q.1.len() == 2 }) && w.wrong == ""
 }
 
+test "a file in the list that turns out to be a stream is loaded as one" {
+    let url = "https://a.org/watch?id=5"
+    let w = World.new(2)
+    w.web.insert(url.clone(), Served { size: 44, media: "text/plain", body: "#EXTM3U\n#EXTINF:4,\n0.ts\n#EXT-X-ENDLIST\n" })
+    w.web.insert("https://a.org/0.ts", Served { size: 1_000 })
+    w.open()
+    w.send(.Offer { value: Offer { quiet: false, ..one_link(url) } })
+    w.rest()
+    w.send(.AcceptDraft { start: .Later })
+    assert w.shown(1).kind is .File
+    let offer = from_browser(url, "")
+    offer.links[0].stream = true
+    w.send(.Offer { value: Offer { quiet: true, ..offer } })
+    w.rest()
+    let d = w.shown(1)
+    assert d.kind is .Stream && d.status is .Finished && d.done == 1_000 && d.name.ends_with(".ts") && w.window.order.len() == 1 && w.wrong == ""
+}
+
 test "what was known of the list of a stream is not said of its film" {
     let url = "https://a.org/watch?id=5"
     let w = World.new(2)
