@@ -71,7 +71,7 @@ fn is_page(item: &DraftItem) -> bool {
 
 impl State {
     /// Looks into the zip behind this link of the draft.
-    fn peek(&mut self, key: u32) {
+    pub(crate) fn peek(&mut self, key: u32) {
         let number = self.ask_behind(key);
         self.send(Msg::LookInside { number, key });
     }
